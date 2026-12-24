@@ -121,7 +121,7 @@ fn Triangle.largest<C: Column>(t: Triangle, series: Series, column: C, origin: u
 }
 
 /// Floats from 2^400 on are scaled by 2^-600, or the areas could overflow.
-fn scale(largest: f64) -> f64 {
+pub fn scale(largest: f64) -> f64 {
     let large = std.f64.from_bits(0x58F0_0000_0000_0000)
     if largest >= large { std.f64.from_bits(0x1A70_0000_0000_0000) } else { 1.0 }
 }

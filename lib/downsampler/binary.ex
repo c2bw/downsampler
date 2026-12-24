@@ -34,7 +34,7 @@ defmodule Downsampler.Binary do
       row is missing.
   """
 
-  alias Downsampler.{Backend, Options}
+  alias Downsampler.{Backend, Multivariate, Options}
 
   @doc """
   The packed indices of the selected rows.
@@ -76,6 +76,144 @@ defmodule Downsampler.Binary do
   @doc "`segments/3` with x and options."
   @spec segments(binary(), binary(), pos_integer(), keyword()) :: {binary(), binary()}
   def segments(x, y, target, opts), do: select(x, y, target, opts)
+
+  @doc """
+  Like `segments/3`, with the x and y of the selected rows instead of their indices.
+
+  Returns `{x, y, offsets}`. The numbers are copied bit by bit. This takes `y, target, options`, where
+  the x that it returns are the indices of the rows, as unsigned 64-bit integers, or
+  `x, y, target`.
+
+      iex> x = for t <- [1, 2, 3, 4, 50], into: <<>>, do: <<t::little-signed-64>>
+      iex> y = for v <- [1.0, 5.0, 2.0, 3.0, 4.0], into: <<>>, do: <<v::float-little-64>>
+      iex> {x, y, offsets} = Downsampler.Binary.downsample(x, y, 4, algorithm: :lttb, max_gap: 9)
+      iex> for <<t::little-signed-64 <- x>>, do: t
+      [1, 2, 4, 50]
+      iex> for <<v::float-little-64 <- y>>, do: v
+      [1.0, 5.0, 3.0, 4.0]
+      iex> Downsampler.Binary.to_list(offsets)
+      [0, 3, 4]
+  """
+  @spec downsample(binary(), pos_integer(), keyword()) :: {binary(), binary(), binary()}
+  @spec downsample(binary(), binary(), pos_integer()) :: {binary(), binary(), binary()}
+  def downsample(y, target, opts \\ [])
+  def downsample(x, y, target) when is_bitstring(y), do: downsample(x, y, target, [])
+  def downsample(y, target, opts), do: y |> input!(opts) |> gathered(target)
+
+  @doc "`downsample/3` with x and options."
+  @spec downsample(binary(), binary(), pos_integer(), keyword()) ::
+          {binary(), binary(), binary()}
+  def downsample(x, y, target, opts), do: x |> input!(y, opts) |> gathered(target)
+
+  defp gathered({x, x_type, y, validity, opts}, target) do
+    {config, backend} = Options.build!(target, x_type, opts)
+    Backend.downsample!(backend, x, y, validity, target, config)
+  end
+
+  @doc """
+  The values of a column at packed indices.
+
+      iex> column = for v <- [10, 20, 30], into: <<>>, do: <<v::little-signed-64>>
+      iex> indices = <<2::little-64, 0::little-64, 2::little-64>>
+      iex> selected = Downsampler.Binary.gather(column, indices, type: :i64)
+      iex> for <<v::little-signed-64 <- selected>>, do: v
+      [30, 10, 30]
+
+  Use it for other columns of the selected rows. The indices may be in any order and may repeat, and
+  the values come in their order. An index beyond the last row raises.
+
+  ## Options
+
+    * `:type` - `:f64`, the default, `:i64` or `:u64`. All have 8 bytes, which are copied as they
+      are, so also NaN, -0.0 and integers above 2^53 stay the same.
+    * `:backend` - as in `Downsampler`
+  """
+  @spec gather(binary(), binary(), keyword()) :: binary()
+  def gather(values, indices, opts \\ []) do
+    if not Keyword.keyword?(opts),
+      do: raise(ArgumentError, "options must be a keyword list, got: #{inspect(opts)}")
+
+    {type, opts} = Keyword.pop(opts, :type, :f64)
+
+    if type not in [:i64, :u64, :f64],
+      do: raise(ArgumentError, ":type must be :i64, :u64 or :f64, got: #{inspect(type)}")
+
+    column!("the column", values)
+    column!("the indices", indices)
+    Backend.gather!(Options.backend!(opts), values, indices)
+  end
+
+  @doc """
+  The packed indices of rows that are selected for several columns together.
+
+  See `Downsampler.multivariate_indices/4` for how they are selected and for the options. These are
+  different for binaries:
+
+    * `:x_type` - `:i64`, the default, or `:f64`
+    * `:validity` - a list with a binary or `nil` for each column. A row that is missing in one column
+      is not selected.
+
+  An example:
+
+      iex> f64 = fn values -> for v <- values, into: <<>>, do: <<v::float-little-64>> end
+      iex> x = for t <- 0..6, into: <<>>, do: <<t::little-signed-64>>
+      iex> cpu = f64.([10.0, 95.0, 12.0, 14.0, 11.0, 13.0, 10.0])
+      iex> memory = f64.([40.0, 42.0, 44.0, 90.0, 43.0, 42.0, 41.0])
+      iex> indices = Downsampler.Binary.multivariate_indices(x, [cpu, memory], 4)
+      iex> Downsampler.Binary.to_list(indices)
+      [0, 1, 3, 6]
+  """
+  @spec multivariate_indices(binary(), [binary()], pos_integer(), keyword()) :: binary()
+  def multivariate_indices(x, columns, target, opts \\ []),
+    do: x |> many(columns, target, opts, false) |> elem(0)
+
+  @doc "Like `multivariate_indices/4`, with the offsets of `segments/3`."
+  @spec multivariate_segments(binary(), [binary()], pos_integer(), keyword()) ::
+          {binary(), binary()}
+  def multivariate_segments(x, columns, target, opts \\ []),
+    do: many(x, columns, target, opts, false)
+
+  @doc """
+  Like `multivariate_segments/4`, with the values of the selected rows instead of their indices.
+
+  Returns `{x, columns, offsets}`, where `columns` has one binary for each that was given.
+  """
+  @spec multivariate_downsample(binary(), [binary()], pos_integer(), keyword()) ::
+          {binary(), [binary()], binary()}
+  def multivariate_downsample(x, columns, target, opts \\ []),
+    do: many(x, columns, target, opts, true)
+
+  defp many(x, columns, target, opts, gather?) do
+    opts = y_type!(opts)
+    {x_type, opts} = x_type!(opts)
+    Multivariate.columns!(columns)
+    column!("x", x)
+
+    for {column, at} <- Enum.with_index(columns) do
+      column!("column #{at}", column)
+
+      if byte_size(column) != byte_size(x) do
+        raise ArgumentError,
+              "x and column #{at} must have the same length, " <>
+                "got: #{byte_size(x)} and #{byte_size(column)} bytes"
+      end
+    end
+
+    {validity, opts} = Keyword.pop(opts, :validity)
+    validities = validities!(validity, length(columns), rows(x))
+    Multivariate.packed(x, x_type, columns, validities, target, opts, gather?)
+  end
+
+  defp validities!(nil, _, _), do: []
+
+  defp validities!(masks, columns, rows) do
+    if not (is_list(masks) and List.improper?(masks) == false and length(masks) == columns) do
+      raise ArgumentError,
+            ":validity must be a list with a binary or nil for each of #{columns} columns"
+    end
+
+    Enum.map(masks, &validity!(&1, rows))
+  end
 
   @doc """
   The least target that `gap_policy: :strict` accepts, see `Downsampler.minimum_target/2`.

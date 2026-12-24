@@ -4,7 +4,8 @@ defmodule Downsampler.Reference do
   # of floating point operations, and shares no code with it.
 
   alias Downsampler.{Config, Options}
-  alias Downsampler.Reference.{Columns, EveryNth, Lttb, M4, MinMax, MinMaxLttb, Series, Stretches}
+  alias Downsampler.Reference.{Columns, EveryNth, Lttb, M4, MinMax, MinMaxLttb}
+  alias Downsampler.Reference.{Multivariate, Series, Stretches}
 
   @algorithms %{every_nth: EveryNth, lttb: Lttb, m4: M4, minmax: MinMax, minmax_lttb: MinMaxLttb}
 
@@ -12,6 +13,8 @@ defmodule Downsampler.Reference do
           {:x_unsorted | :x_not_finite | :y_not_finite, non_neg_integer()}
           | :x_too_wide
           | {:target_too_small, needed :: pos_integer(), segments :: pos_integer()}
+          | {:column_not_finite, column :: non_neg_integer(), row :: non_neg_integer()}
+          | {:index_too_large, position :: non_neg_integer(), index :: non_neg_integer()}
 
   @doc """
   Selects rows. Returns their indices and the offsets of the segments, both as packed u64.
@@ -21,12 +24,73 @@ defmodule Downsampler.Reference do
   def select(x, y, validity, target, config) do
     series = %Series{x_type: config.x_type, x: x, y: y, count: div(byte_size(y), 8)}
 
-    with :ok <- Columns.check(series, validity) do
-      stretches = series |> Stretches.find(validity, config.max_gap) |> inside(series, config)
+    with :ok <- Columns.check(series, validity), do: plan(series, validity, target, config)
+  end
 
-      with :ok <- enough(stretches, target, config),
-           do: {:ok, series |> segments(stretches, target, config) |> pack()}
+  @doc "Like `select/5`, with the x and y of the selected rows instead of their indices."
+  @spec downsample(binary(), binary(), binary(), pos_integer(), Config.t()) ::
+          {:ok, {binary(), binary(), binary()}} | {:error, problem()}
+  def downsample(x, y, validity, target, config) do
+    with {:ok, {indices, offsets}} <- select(x, y, validity, target, config),
+         {:ok, selected_y} <- gather(y, indices),
+         {:ok, selected_x} <-
+           if(config.x_type == :index, do: {:ok, indices}, else: gather(x, indices)),
+         do: {:ok, {selected_x, selected_y, offsets}}
+  end
+
+  @doc """
+  Selects rows for all columns together. Returns their indices, or with `gather?` their x and the
+  values of each column, and the offsets of the segments.
+  """
+  @spec select_many(binary(), [binary()], binary(), pos_integer(), Config.t(), map(), boolean()) ::
+          {:ok, {binary(), [binary()], binary()}} | {:error, problem()}
+  def select_many(x, ys, validity, target, config, blend, gather?) do
+    count = div(byte_size(x), 8)
+    series = %Series{x_type: config.x_type, x: x, y: hd(ys), count: count, ys: ys, blend: blend}
+
+    with :ok <- Columns.check_many(series, validity),
+         {:ok, {indices, offsets}} <- plan(series, validity, target, config) do
+      if gather? do
+        [x | ys] = for column <- [x | ys], do: column |> gather(indices) |> elem(1)
+        {:ok, {x, ys, offsets}}
+      else
+        {:ok, {indices, [], offsets}}
+      end
     end
+  end
+
+  @doc "Copies the 8 bytes at each index."
+  @spec gather(binary(), binary()) :: {:ok, binary()} | {:error, problem()}
+  def gather(values, indices) do
+    with :ok <- in_range(indices, div(byte_size(values), 8), 0),
+         do:
+           {:ok,
+            for(<<at::little-64 <- indices>>, into: <<>>, do: binary_part(values, at * 8, 8))}
+  end
+
+  defp in_range(<<at::little-64, rest::binary>>, rows, position) when at < rows,
+    do: in_range(rest, rows, position + 1)
+
+  defp in_range(<<>>, _, _), do: :ok
+
+  defp in_range(<<at::little-64, _::binary>>, _, position),
+    do: {:error, {:index_too_large, position, at}}
+
+  @doc "One mask for the rows that both have."
+  @spec both(binary(), binary()) :: binary()
+  def both(a, b),
+    do:
+      for(
+        {a, b} <- Enum.zip(:binary.bin_to_list(a), :binary.bin_to_list(b)),
+        into: <<>>,
+        do: <<if(a != 0 and b != 0, do: 1, else: 0)>>
+      )
+
+  defp plan(series, validity, target, config) do
+    stretches = series |> Stretches.find(validity, config.max_gap) |> inside(series, config)
+
+    with :ok <- enough(stretches, target, config),
+         do: {:ok, series |> segments(stretches, target, config) |> pack()}
   end
 
   defp inside(stretches, _, %{x_range: nil}), do: stretches
@@ -92,13 +156,13 @@ defmodule Downsampler.Reference do
     if points == count(stretches) do
       rows
     else
-      positions = algorithm(config).run(Series.pick(series, rows), points, config)
+      positions = run_algorithm(Series.pick(series, rows), points, config)
       at_positions(rows, positions, 0)
     end
   end
 
   defp part(series, {first, last}, points, config) do
-    positions = algorithm(config).run(Series.slice(series, first, last), points, config)
+    positions = series |> Series.slice(first, last) |> run_algorithm(points, config)
     Enum.map(positions, &(&1 + first))
   end
 
@@ -109,7 +173,10 @@ defmodule Downsampler.Reference do
 
   defp at_positions([_ | rows], positions, at), do: at_positions(rows, positions, at + 1)
 
-  defp algorithm(config), do: Map.fetch!(@algorithms, config.algorithm)
+  defp run_algorithm(%{ys: []} = series, points, config),
+    do: Map.fetch!(@algorithms, config.algorithm).run(series, points, config)
+
+  defp run_algorithm(series, points, config), do: Multivariate.run(series, points, config)
 
   defp count(stretches), do: stretches |> Enum.map(&Stretches.rows/1) |> Enum.sum()
 

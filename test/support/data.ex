@@ -41,6 +41,41 @@ defmodule Downsampler.Data do
     end
   end
 
+  @doc "Everything that a selection for several columns is called with."
+  def many(columns \\ frequency([{9, integer(1..6)}, {1, integer(31..40)}])) do
+    gen all rows <- frequency([{1, integer(0..5)}, {6, integer(6..60)}, {1, integer(61..300)}]),
+            count <- columns,
+            {x_type, xs} <-
+              one_of([map(integers(rows), &{:i64, &1}), map(floats(rows), &{:f64, &1})]),
+            ys <- list_of(y(rows), length: count),
+            masks <- list_of(validity(rows), length: count),
+            masked <- integer(0..2),
+            target <- target(rows, 2),
+            policy <- member_of([:adaptive, :strict]),
+            gap <- one_of([constant([]), map(integer(1..50), &[max_gap: &1])]),
+            normalize <- member_of([:min_max, :none]),
+            score <- member_of([:max, :sum]),
+            weights <- list_of(member_of([0, 1, 1.0, 0.25, 3, 1.0e300, 1.0e-300]), length: count) do
+      weights = if Enum.all?(weights, &(&1 == 0)), do: nil, else: weights
+
+      %{
+        x: pack_x(x_type, xs),
+        x_type: x_type,
+        xs: xs,
+        columns: for(y <- ys, do: pack_x(:f64, y)),
+        # Few columns with missing rows, or hardly any row would be left.
+        validity:
+          for(
+            {mask, at} <- Enum.with_index(masks),
+            do: if(at < masked and mask != <<>>, do: mask)
+          ),
+        rows: rows,
+        target: target,
+        opts: [gap_policy: policy, normalize: normalize, score: score, weights: weights] ++ gap
+      }
+    end
+  end
+
   defp pack_x(:index, _), do: <<>>
   defp pack_x(:i64, xs), do: for(x <- xs, into: <<>>, do: <<x::little-signed-64>>)
   defp pack_x(:f64, xs), do: for(x <- xs, into: <<>>, do: <<x::float-little-64>>)

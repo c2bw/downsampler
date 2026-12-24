@@ -53,19 +53,28 @@ defmodule Downsampler do
   Each gets the least that its algorithm needs, and the rest goes by their number of rows. If
   gaps would cost more than half of the target, the shortest are bridged.
 
+  `gap_policy: :strict` never bridges one. Every stretch is then in the result, and a target that is
+  too small for that raises with the one that is needed, which `minimum_target/2` returns as well.
+
+  Only `segments/3` tells where the gaps are. The other functions return the same rows in one list.
+
   ## Options
 
     * `:x` and `:y` - functions that take a row and return its x and its y, for a list of rows of any
       shape. Without `:x`, x is the index of the row.
     * `:max_gap` - a larger difference between neighbouring x is a gap. `nil`, the default, turns
       this off.
+    * `:gap_policy` - `:adaptive`, the default, bridges short gaps if there are many, and `:strict`
+      none. See [gaps](#module-gaps).
     * `:backend` - `:auto`, the default, takes the native backend in Blood if it was compiled in
       and pure Elixir otherwise. `:blood` and `:elixir` insist on one. Both select the same rows.
     * `:bucket_by` - for `minmax`, `m4` and `minmax_lttb`: `:x` for buckets of equal width, the
       default, or `:count` for buckets of equally many rows.
     * `:x_range` - for `minmax` and `m4`: `{from, to}` lays the buckets over this range, such as
       the x axis of a chart, instead of the range of the data. Rows outside are not selected. Gaps
-      then only group the rows and do not change which are selected. `nil`, the default, is off.
+      then only group the rows and do not change which are selected. With `gap_policy: :strict` they
+      cut the buckets that they are in, and there is one bucket less for each. `nil`, the default,
+      is off.
     * `:preselection_ratio` - for `minmax_lttb`: how many extremes to preselect for each point of
       the target, 4 by default.
     * `:algorithm` - for `downsample/3`, `indices/3` and `segments/3`: `:minmax_lttb`, the default,
@@ -78,7 +87,7 @@ defmodule Downsampler do
   above the number of rows returns all rows that are not missing.
   """
 
-  alias Downsampler.{Backend, Binary, Input, Lazy, Options}
+  alias Downsampler.{Backend, Binary, Input, Lazy, Multivariate, Options}
 
   @typedoc "Points, values whose x is their index, or rows of any shape with the options for them."
   @type data ::
@@ -238,10 +247,61 @@ defmodule Downsampler do
   def segments(xs, ys, target, opts), do: xs |> pack!(ys) |> select(target, opts) |> split()
 
   @doc """
+  The indices of rows that are selected for several columns together.
+
+  Takes x and a list of columns, which all have a value for each x. The result is one list of rows, so
+  charts of all columns have their points at the same x.
+
+      iex> cpu = [10, 95, 12, 14, 11, 13, 10]
+      iex> memory = [40, 42, 44, 90, 43, 42, 41]
+      iex> Downsampler.multivariate_indices([0, 1, 2, 3, 4, 5, 6], [cpu, memory], 4)
+      [0, 1, 3, 6]
+
+  This is LTTB with another score. Each row of a bucket forms a triangle in each column, with the row
+  selected before it and the average of the next bucket. The areas of a row are made comparable and
+  become one number, and the row with the largest is selected. It is a heuristic of this library and
+  no published algorithm. See the [guide](multivariate.html).
+
+  With one column, the result is that of `lttb/3`. A row that is `nil` in one column is missing for all
+  of them, and a gap.
+
+  ## Options
+
+    * `:normalize` - `:min_max`, the default, divides the areas of a column by the difference between
+      its largest and smallest value, in each stretch without a gap. `:none` compares them as
+      they are, for columns with the same unit.
+    * `:score` - `:max`, the default, takes the largest area of a row, and `:sum` adds them up.
+    * `:weights` - a number from 0 for each column that its areas are multiplied by, 1 by default.
+      Only the proportions count. A column with 0 has no say in the selection.
+    * `:max_gap`, `:gap_policy` and `:backend` as in the [options](#module-options)
+
+  A column whose values are all equal has no say either.
+  """
+  @spec multivariate_indices([number()], [[number() | nil]], pos_integer(), keyword()) ::
+          [non_neg_integer()]
+  def multivariate_indices(xs, columns, target, opts \\ []) do
+    {indices, _} = Multivariate.lists(xs, columns, target, opts)
+    Binary.to_list(indices)
+  end
+
+  @doc """
+  Like `multivariate_indices/4`, with one list for each stretch without a gap.
+
+      iex> cpu = [10, 12, 11, 40, 42]
+      iex> memory = [50, 51, 52, 90, 91]
+      iex> Downsampler.multivariate_segments([0, 10, 20, 500, 510], [cpu, memory], 5, max_gap: 60)
+      [[0, 1, 2], [3, 4]]
+  """
+  @spec multivariate_segments([number()], [[number() | nil]], pos_integer(), keyword()) ::
+          [[non_neg_integer()]]
+  def multivariate_segments(xs, columns, target, opts \\ []),
+    do: xs |> Multivariate.lists(columns, target, opts) |> split()
+
+  @doc """
   The least target that `gap_policy: :strict` accepts for this data.
 
   That is what the algorithm needs for each stretch without a gap, and never less than its own
-  minimum. Takes the options of `segments/3`. Reads all rows, but costs less than selecting some.
+  minimum. Takes the options of `segments/3`.
 
       iex> cpu = [{0, 10}, {10, 12}, {20, 11}, {500, 40}, {510, 42}]
       iex> Downsampler.minimum_target(cpu, algorithm: :lttb, max_gap: 60)

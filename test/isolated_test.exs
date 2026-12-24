@@ -43,6 +43,38 @@ if Downsampler.native_available?() do
     end
 
     @tag timeout: 120_000
+    test "any bytes to gather, and any columns, give a result or an ArgumentError" do
+      assert {"done\n", 0} =
+               VM.run("""
+               alias Downsampler.Binary
+               :rand.seed(:exsss, 42)
+               column = fn rows -> Enum.random([:rand.bytes(rows * 8), binary_part(<<0::3200>>, 0, rows * 8)]) end
+               attempt = fn call -> try do call.() rescue ArgumentError -> :ok end end
+               for _ <- 1..10_000 do
+                 rows = :rand.uniform(40) - 1
+                 indices = for _ <- 1..:rand.uniform(9), into: <<>>, do: <<:rand.uniform(42) - 1::little-64>>
+                 indices = Enum.random([indices, indices, :rand.bytes(:rand.uniform(40)), <<-1::64>>])
+                 # At an odd address.
+                 <<_, values::binary>> = <<7, column.(rows)::binary>>
+                 attempt.(fn -> Binary.gather(values, indices, backend: :blood) end)
+
+                 x = for _ <- 1..rows//1, into: <<>>, do: <<:rand.uniform(3)::little-64>>
+                 x = Enum.random([x, x, x, :rand.bytes(rows * 8)])
+                 columns = for _ <- 1..:rand.uniform(4), do: column.(Enum.random([rows, rows, rows, rows, rows + 1]))
+                 opts = [
+                   backend: :blood,
+                   gap_policy: Enum.random([:adaptive, :strict]),
+                   x_type: Enum.random([:i64, :f64]),
+                   validity: Enum.random([nil, for(_ <- columns, do: Enum.random([nil, :rand.bytes(rows)]))])
+                 ]
+                 attempt.(fn -> Binary.multivariate_downsample(x, columns, 1 + :rand.uniform(20), opts) end)
+                 attempt.(fn -> Binary.downsample(x, hd(columns), 1 + :rand.uniform(20), Keyword.delete(opts, :validity)) end)
+               end
+               IO.puts("done")
+               """)
+    end
+
+    @tag timeout: 120_000
     test "many processes at once get the results of one" do
       assert {"true\n", 0} =
                VM.run(
@@ -88,6 +120,12 @@ if Downsampler.native_available?() do
                   Binary.indices(x, y, 200, opts)
                   # Few points for many gaps, so that they are bridged and rows are copied.
                   Binary.indices(x, y, 20, opts)
+                  {_, _, _} = Binary.downsample(x, y, 200, opts)
+                  masks = [validity, nil, validity]
+                  many = [validity: masks, backend: :blood]
+                  {_, [_, _, _], _} = Binary.multivariate_downsample(x, [y, y, y], 200, many)
+                  try do Binary.gather(y, <<-1::64>>, backend: :blood) rescue ArgumentError -> :ok end
+                  try do Binary.multivariate_indices(x, [y, bad], 200, backend: :blood) rescue ArgumentError -> :ok end
                   try do Binary.indices(x, bad, 200, opts) rescue ArgumentError -> :ok end
                 end
               end

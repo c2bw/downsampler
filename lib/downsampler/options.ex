@@ -12,6 +12,8 @@ defmodule Downsampler.Options do
     x_range: [:minmax, :m4]
   }
 
+  @backends [:auto, :blood, :elixir]
+
   @i64_min -(2 ** 63)
   @i64_max 2 ** 63 - 1
   @u32_max 2 ** 32 - 1
@@ -29,7 +31,7 @@ defmodule Downsampler.Options do
     {algorithm, opts} = Keyword.pop(opts, :algorithm, :minmax_lttb)
     {backend, opts} = Keyword.pop(opts, :backend, :auto)
     one_of!(:algorithm, algorithm, Map.keys(@minimum))
-    one_of!(:backend, backend, [:auto, :blood, :elixir])
+    one_of!(:backend, backend, @backends)
     target!(target, algorithm)
 
     config =
@@ -39,6 +41,14 @@ defmodule Downsampler.Options do
       end)
 
     {config, backend}
+  end
+
+  @doc "The backend, if there is no other option."
+  def backend!(opts) do
+    {backend, opts} = Keyword.pop(opts, :backend, :auto)
+    one_of!(:backend, backend, @backends)
+    with [{name, _} | _] <- opts, do: raise(ArgumentError, "unknown option #{inspect(name)}")
+    backend
   end
 
   @doc "The options of `minimum_target`, whose answer is about strict gaps only."
@@ -52,6 +62,53 @@ defmodule Downsampler.Options do
     end
 
     Keyword.put(opts, :gap_policy, :strict)
+  end
+
+  @doc """
+  Takes the options of a selection for several columns out of `opts`. The weights are divided by the
+  largest, so that only their proportions count.
+  """
+  def blend!(opts, columns) do
+    if not Keyword.keyword?(opts) do
+      raise ArgumentError, "options must be a keyword list, got: #{inspect(opts)}"
+    end
+
+    if Keyword.has_key?(opts, :algorithm) do
+      raise ArgumentError, "a selection for several columns takes no :algorithm"
+    end
+
+    {normalize, opts} = Keyword.pop(opts, :normalize, :min_max)
+    {score, opts} = Keyword.pop(opts, :score, :max)
+    {weights, opts} = Keyword.pop(opts, :weights)
+    one_of!(:normalize, normalize, [:min_max, :none])
+    one_of!(:score, score, [:max, :sum])
+    weights = weights!(weights || List.duplicate(1.0, columns), columns)
+    {%{normalize: normalize, score: score, weights: weights}, [{:algorithm, :lttb} | opts]}
+  end
+
+  defp weights!(weights, columns) do
+    if not (is_list(weights) and List.improper?(weights) == false and length(weights) == columns) do
+      raise ArgumentError,
+            ":weights must be a list with one number for each of #{columns} columns, " <>
+              "got: #{inspect(weights)}"
+    end
+
+    weights =
+      for weight <- weights do
+        case limit(weight, :f64) do
+          {:ok, {:f64, float}} when float >= 0 ->
+            float
+
+          _ ->
+            raise ArgumentError,
+                  "a weight must be a finite number from 0, got: #{inspect(weight)}"
+        end
+      end
+
+    largest = Enum.max(weights)
+    if largest == 0, do: raise(ArgumentError, ":weights must have one that is not 0")
+    # Adding zero turns -0.0 into 0.0.
+    Enum.map(weights, &(&1 / largest + 0.0))
   end
 
   @doc "Takes the functions `:x` and `:y` out of the options."

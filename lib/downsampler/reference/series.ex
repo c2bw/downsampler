@@ -3,8 +3,9 @@ defmodule Downsampler.Reference.Series do
   # Rows without holes, addressed by position from 0. This is all that an algorithm sees.
 
   @enforce_keys [:x_type, :x, :y, :count]
-  # With :index, x is empty and `first` is the index of the first position.
-  defstruct [:x_type, :x, :y, :count, first: 0]
+  # With :index, x is empty and `first` is the index of the first position. A selection for several
+  # columns has them all in `ys`, and `blend` tells how they count.
+  defstruct [:x_type, :x, :y, :count, first: 0, ys: [], blend: nil]
 
   @type t :: %__MODULE__{}
 
@@ -44,17 +45,20 @@ defmodule Downsampler.Reference.Series do
       series
       | x_type: if(series.x_type == :index, do: :i64, else: series.x_type),
         x: pick_x(series, positions),
-        y: for(at <- positions, into: <<>>, do: binary_part(series.y, at * 8, 8)),
+        y: pick_column(series.y, positions),
+        ys: Enum.map(series.ys, &pick_column(&1, positions)),
         count: length(positions),
         first: 0
     }
   end
 
+  defp pick_column(column, positions),
+    do: for(at <- positions, into: <<>>, do: binary_part(column, at * 8, 8))
+
   defp pick_x(%{x_type: :index, first: first}, positions),
     do: for(at <- positions, into: <<>>, do: <<first + at::little-signed-64>>)
 
-  defp pick_x(%{x: x}, positions),
-    do: for(at <- positions, into: <<>>, do: binary_part(x, at * 8, 8))
+  defp pick_x(%{x: x}, positions), do: pick_column(x, positions)
 
   @doc "The rows from `first` to `last` as a series."
   def slice(series, first, last) do
@@ -65,6 +69,7 @@ defmodule Downsampler.Reference.Series do
       | x:
           if(series.x_type == :index, do: <<>>, else: binary_part(series.x, first * 8, count * 8)),
         y: binary_part(series.y, first * 8, count * 8),
+        ys: Enum.map(series.ys, &binary_part(&1, first * 8, count * 8)),
         count: count,
         first: series.first + first
     }

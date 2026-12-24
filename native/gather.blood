@@ -1,0 +1,28 @@
+/// Values at packed indices.
+namespace downsampler
+
+/// Copies the 8 bytes of each index, whatever number they are. The indices may be in any order and
+/// may repeat.
+pub fn gather(values: [u8], indices: [u8]) -> Vec<u8> fails { Problem } {
+    let rows = values.len() / 8
+    let count = indices.len() / 8
+    let out: Vec<u8> = Vec.with_capacity<u8>(count * 8)
+    for i in 0..count {
+        let at = std.bytes.load_u64_le(indices, i * 8)
+        if at >= rows { fail Problem.IndexTooLarge(i, at) }
+        out.push_u64_le(std.bytes.load_u64_le(values, at * 8))
+    }
+    out
+}
+
+/// Like `select`, with the x and y of the selected rows instead of their indices. An x that is the
+/// index of the row is an index here as well.
+pub fn downsample(x: [u8], y: [u8], validity: [u8], target: u64, config: Config) -> (Vec<u8>, Vec<u8>, Vec<u8>) fails { Problem } {
+    let (indices, offsets) = select(x, y, validity, target, config)?
+    let selected_y = gather(y, indices)?
+    let selected_x = match config.x_type {
+        .Index => indices
+        _ => gather(x, indices)?
+    }
+    (selected_x, selected_y, offsets)
+}

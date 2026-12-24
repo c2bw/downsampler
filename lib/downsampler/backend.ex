@@ -15,32 +15,82 @@ defmodule Downsampler.Backend do
   @spec select!(:auto | :blood | :elixir, binary(), binary(), binary(), pos_integer(), Config.t()) ::
           {binary(), binary()}
   def select!(backend, x, y, validity, target, config) do
-    case call(backend, x, y, validity, target, config) do
-      {:ok, result} -> result
-      {:error, problem} -> raise ArgumentError, message(problem, target)
+    rows = rows!(y)
+    args = [x, y, validity, limit(target, rows), config]
+    backend |> call(:select, args, rows) |> result!(target)
+  end
+
+  @doc "Like `select!/6`, with the x and y of the selected rows instead of their indices."
+  def downsample!(backend, x, y, validity, target, config) do
+    rows = rows!(y)
+    args = [x, y, validity, limit(target, rows), config]
+    backend |> call(:downsample, args, rows) |> result!(target)
+  end
+
+  @doc """
+  Selects rows for all columns together, which have as many as x. Returns the indices, or with
+  `gather?` x and a list of columns, and the offsets.
+  """
+  def select_many!(backend, x, ys, validity, target, config, blend, gather?) do
+    rows = rows!(x)
+    args = [x, ys, validity, limit(target, rows), config, blend, gather?]
+    {x, ys, offsets} = backend |> call(:select_many, args, rows) |> result!(target)
+    if gather?, do: {x, ys, offsets}, else: {x, offsets}
+  end
+
+  @doc "The values at packed indices."
+  def gather!(backend, values, indices) do
+    case call(backend, :gather, [values, indices], div(byte_size(indices), 8)) do
+      {:ok, gathered} ->
+        gathered
+
+      {:error, {:index_too_large, position, index}} ->
+        raise ArgumentError,
+              "index #{index} at position #{position} is beyond the #{div(byte_size(values), 8)} rows"
     end
   end
 
-  defp call(backend, x, y, validity, target, config) do
-    rows = div(byte_size(y), 8)
-    rows!(rows)
-
-    # More points than rows make no difference, and the native target has 64 bits.
-    target = min(target, max(rows, 4))
-
-    case module!(backend) do
-      Reference ->
-        isolated(fn -> Reference.select(x, y, validity, target, config) end, rows)
-
-      native ->
-        native.select(x, y, validity, target, config)
+  @doc "The rows that no mask leaves out. `<<>>` is a mask that leaves out none."
+  def in_all!(backend, masks) do
+    case Enum.reject(masks, &(&1 == <<>>)) do
+      [] -> <<>>
+      [first | rest] -> Enum.reduce(rest, first, &call(backend, :both, [&2, &1], byte_size(&1)))
     end
   end
 
-  defp rows!(rows) do
+  defp call(backend, function, args, rows),
+    do: backend |> module!() |> call_module(function, args, rows)
+
+  defp call_module(Reference, function, args, rows),
+    do: isolated(fn -> apply(Reference, function, args) end, rows)
+
+  defp call_module(native, function, args, _),
+    do: apply(native, function, native_args(function, args))
+
+  # Only a binary that is an argument of its own is read without a copy, so the first columns are.
+  @slots 32
+
+  defp native_args(:select_many, [x, ys | rest]) do
+    {ys, more} = Enum.split(ys, @slots)
+    [x | ys] ++ List.duplicate(<<>>, @slots - length(ys)) ++ [more | rest]
+  end
+
+  defp native_args(_, args), do: args
+
+  defp result!({:ok, result}, _), do: result
+  defp result!({:error, problem}, target), do: raise(ArgumentError, message(problem, target))
+
+  # More points than rows make no difference, and the native target has 64 bits.
+  defp limit(target, rows), do: min(target, max(rows, 4))
+
+  defp rows!(column) do
+    rows = div(byte_size(column), 8)
+
     if rows > @most_rows do
       raise ArgumentError, "at most #{@most_rows} rows are supported, got: #{rows}"
     end
+
+    rows
   end
 
   # Below this a process gains nothing. The heap is in words, and saves it from growing step by step.
@@ -91,7 +141,7 @@ defmodule Downsampler.Backend do
   def minimum_target!(backend, x, y, validity, config) do
     minimum = Options.minimum(config.algorithm)
 
-    case call(backend, x, y, validity, minimum, config) do
+    case call(backend, :select, [x, y, validity, minimum, config], rows!(y)) do
       {:ok, _} -> minimum
       {:error, {:target_too_small, needed, _}} -> needed
       {:error, problem} -> raise ArgumentError, message(problem)
@@ -128,6 +178,10 @@ defmodule Downsampler.Backend do
 
   defp message({:y_not_finite, row}),
     do: "y at row #{row} is NaN or infinite. Mark such rows as missing to leave them out"
+
+  defp message({:column_not_finite, column, row}) do
+    "column #{column} is NaN or infinite at row #{row}. Mark such rows as missing to leave them out"
+  end
 
   defp message(:x_too_wide),
     do: "the first and the last x are too far apart: their difference must fit into 64 bits"

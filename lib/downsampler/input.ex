@@ -46,6 +46,36 @@ defmodule Downsampler.Input do
     %{x: x, x_type: x_type, y: y, validity: validity, shape: :columns}
   end
 
+  @doc "Packs x and a list of columns, each of which has a validity of its own."
+  def pack_many!(xs, columns) do
+    if not is_list(xs) or List.improper?(xs), do: raise(ArgumentError, "expected a list of x")
+    rows = length(xs)
+
+    packed =
+      for {ys, column} <- Enum.with_index(columns) do
+        if not is_list(ys) or List.improper?(ys),
+          do: raise(ArgumentError, "column #{column} is not a list")
+
+        if length(ys) != rows do
+          raise ArgumentError,
+                "x and column #{column} must have the same length, got: #{rows} and #{length(ys)}"
+        end
+
+        in_column(column, fn -> pack_y!(ys) end)
+      end
+
+    {x, x_type} = pack_x!(xs)
+    {ys, validities} = Enum.unzip(packed)
+    %{x: x, x_type: x_type, ys: ys, validities: validities}
+  end
+
+  defp in_column(column, pack) do
+    pack.()
+  rescue
+    error in ArgumentError ->
+      reraise ArgumentError, "column #{column}: #{error.message}", __STACKTRACE__
+  end
+
   @doc "Packs rows of any shape, with a function for y and one for x, or nil for the index."
   @spec pack!(list(), (term() -> number()) | nil, (term() -> number() | nil)) :: t()
   def pack!(rows, nil, y) do

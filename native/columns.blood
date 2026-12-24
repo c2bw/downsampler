@@ -67,12 +67,20 @@ pub fn Columns.gather(series: Series, stretches: [Stretch], rows: u64) -> Column
 
 /// Fails with the first problem. All of x is checked before y.
 pub fn check(series: Series, validity: [u8]) fails { Problem } {
+    check_x(series)?
+    check_y(series, validity)?
+}
+
+pub fn check_x(series: Series) fails { Problem } {
     if series.count == 0 { return }
     match series.x_type {
         .Index => {}
         .I64 => check_integers(series)?
         .F64 => check_floats(series)?
     }
+}
+
+pub fn check_y(series: Series, validity: [u8]) fails { Problem } {
     if validity.len() == 0 {
         check_finite(series.y, series.count)?
     } else {

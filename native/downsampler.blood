@@ -2,6 +2,7 @@
 /// and of the backend in pure Elixir, down to the order of floating point operations.
 namespace downsampler
 
+@derive(Copy)
 pub enum Algorithm { Lttb, Minmax, MinmaxLttb, M4, EveryNth }
 
 /// `Strict` never bridges a gap, and fails if the target is too small for that.
@@ -18,6 +19,7 @@ pub enum BucketBy { X, Count }
 @derive(Copy)
 pub enum Limit { I64(i64), F64(f64) }
 
+@derive(Copy)
 pub struct Config {
     algorithm: Algorithm
     x_type: XType
@@ -36,6 +38,10 @@ pub enum Problem {
     XTooWide
     /// The least target that is enough, and the number of segments.
     TargetTooSmall(u64, u64)
+    /// The column, and the row in it.
+    ColumnNotFinite(u64, u64)
+    /// The position of the index, and the index.
+    IndexTooLarge(u64, u64)
 }
 
 /// Selects rows. Returns their indices and the offsets of the segments, both as packed u64.
@@ -55,7 +61,7 @@ pub fn select(x: [u8], y: [u8], validity: [u8], target: u64, config: Config) -> 
         }
         .None => {
             enough(stretches, target, config)?
-            select_stretches(series, stretches, target, config, mut out)
+            select_stretches(Single { series, config }, series, stretches, target, config, mut out)
         }
     }
     let Output { indices, offsets } = move out
@@ -90,7 +96,7 @@ pub fn Output.push_stretch(mut out: Output, stretch: Stretch) {
     for row in stretch.first..stretch.last + 1 { out.push(row) }
 }
 
-pub fn select_stretches(series: Series, stretches: Vec<Stretch>, target: u64, config: Config, mut out: Output) {
+pub fn select_stretches<S: Selector>(selector: S, series: Series, stretches: Vec<Stretch>, target: u64, config: Config, mut out: Output) {
     if target >= count_rows(stretches) {
         for stretch in stretches {
             out.push_stretch(stretch)
@@ -107,7 +113,7 @@ pub fn select_stretches(series: Series, stretches: Vec<Stretch>, target: u64, co
     let positions: Vec<u64> = []
     for i in 0..groups.len() {
         let members = stretches.view_of()[groups[i].from..groups[i].to]
-        select_group(series, members, groups[i].rows, points[i], config, mut positions, mut out)
+        select_group(selector, members, groups[i].rows, points[i], mut positions, mut out)
         out.close()
     }
 }
@@ -125,7 +131,7 @@ pub fn select_range(series: Series, stretches: Vec<Stretch>, target: u64, config
     if !config.gap_policy.is_adaptive() { select_cut(series, stretches, target, config, mut out); return }
     let chosen = Output.new()
     let positions: Vec<u64> = []
-    select_group(series, stretches, rows, target, config, mut positions, mut chosen)
+    select_group(Single { series, config }, stretches, rows, target, mut positions, mut chosen)
     let at: u64 = 0
     let is_open = false
     for i in 0..chosen.indices.len() / 8 {
@@ -158,7 +164,7 @@ pub fn select_cut(series: Series, stretches: Vec<Stretch>, target: u64, config: 
 }
 
 /// Selects among the rows of neighbouring stretches as if they had no gaps between them.
-pub fn select_group(series: Series, members: [Stretch], rows: u64, points: u64, config: Config, mut positions: Vec<u64>, mut out: Output) {
+pub fn select_group<S: Selector>(selector: S, members: [Stretch], rows: u64, points: u64, mut positions: Vec<u64>, mut out: Output) {
     if points == rows {
         for stretch in members { out.push_stretch(stretch) }
         return
@@ -166,13 +172,12 @@ pub fn select_group(series: Series, members: [Stretch], rows: u64, points: u64, 
     positions.clear()
     if members.len() == 1 {
         let first = members[0].first
-        run(series.slice(first, rows), points, config, mut positions)
+        Selector.one(selector, first, rows, points, mut positions)
         for position in positions { out.push(first + position) }
         return
     }
     // The rows between the stretches are missing, so the others are copied.
-    let columns = Columns.gather(series, members, rows)
-    run(columns.series(), points, config, mut positions)
+    Selector.joined(selector, members, rows, points, mut positions)
     let at: u64 = 0
     let before: u64 = 0
     for position in positions {
@@ -181,6 +186,27 @@ pub fn select_group(series: Series, members: [Stretch], rows: u64, points: u64, 
             at += 1
         }
         out.push(members[at].first + position - before)
+    }
+}
+
+/// Runs an algorithm. The positions that it returns count the rows that it got.
+pub trait Selector {
+    /// Selects among neighbouring rows.
+    fn one(selector: Self, first: u64, rows: u64, points: u64, mut out: Vec<u64>)
+    /// Selects among the rows of some stretches.
+    fn joined(selector: Self, members: [Stretch], rows: u64, points: u64, mut out: Vec<u64>)
+}
+
+@derive(Copy)
+pub struct Single { series: Series, config: Config }
+
+impl Selector for Single {
+    fn one(selector: Self, first: u64, rows: u64, points: u64, mut out: Vec<u64>) {
+        run(selector.series.slice(first, rows), points, selector.config, mut out)
+    }
+    fn joined(selector: Self, members: [Stretch], rows: u64, points: u64, mut out: Vec<u64>) {
+        let columns = Columns.gather(selector.series, members, rows)
+        run(columns.series(), points, selector.config, mut out)
     }
 }
 

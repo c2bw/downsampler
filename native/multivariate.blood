@@ -1,0 +1,220 @@
+/// LTTB for several columns with one x: each bucket gives one row for all of them. The operations and
+/// their order are part of the contract with the Elixir backend: do not rearrange them.
+namespace downsampler
+
+@derive(Copy)
+pub enum Normalize { MinMax, None }
+
+@derive(Copy)
+pub enum Score { Max, Sum }
+
+/// How the columns count. The largest weight is 1.
+pub struct Blend { normalize: Normalize, score: Score, weights: Vec<f64> }
+
+/// Selects rows for all columns together. Returns their indices, or with `is_gathered` their x and
+/// the values of each column, and the offsets of the segments.
+///
+/// Each column has a parameter of its own, as only those are read without a copy. There are as many
+/// columns as weights: 32 here, and the others in `more`. `validity` is that of the whole rows.
+pub fn select_many(
+    x: [u8],
+    y0: [u8], y1: [u8], y2: [u8], y3: [u8], y4: [u8], y5: [u8], y6: [u8], y7: [u8],
+    y8: [u8], y9: [u8], y10: [u8], y11: [u8], y12: [u8], y13: [u8], y14: [u8], y15: [u8],
+    y16: [u8], y17: [u8], y18: [u8], y19: [u8], y20: [u8], y21: [u8], y22: [u8], y23: [u8],
+    y24: [u8], y25: [u8], y26: [u8], y27: [u8], y28: [u8], y29: [u8], y30: [u8], y31: [u8],
+    more: Vec<Vec<u8>>, validity: [u8], target: u64, config: Config, blend: Blend, is_gathered: bool
+) -> (Vec<u8>, Vec<Vec<u8>>, Vec<u8>) fails { Problem } {
+    let slots = [
+        y0, y1, y2, y3, y4, y5, y6, y7,
+        y8, y9, y10, y11, y12, y13, y14, y15,
+        y16, y17, y18, y19, y20, y21, y22, y23,
+        y24, y25, y26, y27, y28, y29, y30, y31,
+    ]
+    let count = x.len() / 8
+    let columns: Vec<Series> = []
+    for i in 0..blend.weights.len() {
+        let y = if i < 32 { slots[i] } else { more[i - 32].view_of() }
+        columns.push(Series { x_type: config.x_type, x, y, first: 0, count })
+    }
+    let series = columns[0]
+    check_x(series)?
+    for i in 0..columns.len() {
+        match try check_y(columns[i], validity) {
+            .Err(.YNotFinite(row)) => fail Problem.ColumnNotFinite(i, row)
+            _ => {}
+        }
+    }
+    let stretches = find_stretches(series, validity, config.max_gap)
+    enough(stretches, target, config)?
+    let out = Output.new()
+    let many = Many { columns, blend: blend.clone() }
+    select_stretches(many, series, stretches, target, config, mut out)
+    let Output { indices, offsets } = move out
+    if !is_gathered { return (indices, [], offsets) }
+    let selected: Vec<Vec<u8>> = []
+    for column in many.columns { selected.push(gather(column.y, indices)?) }
+    (gather(x, indices)?, selected, offsets)
+}
+
+/// One mask for the rows that both have.
+pub fn both(a: [u8], b: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(a.len())
+    for at in 0..a.len() { out.push(if a[at] != 0 && b[at] != 0 { 1 } else { 0 }) }
+    out
+}
+
+/// The columns, which all have the same x.
+pub struct Many { columns: Vec<Series>, blend: Blend }
+
+impl Selector for Many {
+    fn one(selector: Self, first: u64, rows: u64, points: u64, mut out: Vec<u64>) {
+        let columns: Vec<Series> = Vec.with_capacity<Series>(selector.columns.len())
+        for column in selector.columns { columns.push(column.slice(first, rows)) }
+        multivariate(columns, selector.blend, points, mut out)
+    }
+    fn joined(selector: Self, members: [Stretch], rows: u64, points: u64, mut out: Vec<u64>) {
+        let copies: Vec<Columns> = Vec.with_capacity<Columns>(selector.columns.len())
+        for column in selector.columns { copies.push(Columns.gather(column, members, rows)) }
+        let columns: Vec<Series> = Vec.with_capacity<Series>(copies.len())
+        for copy in copies { columns.push(copy.series()) }
+        multivariate(columns, selector.blend, points, mut out)
+    }
+}
+
+/// A column that takes part. `ay` is its value at the row selected last, and `cy` the average of the
+/// next bucket relative to that. `factor` makes its areas comparable to those of others.
+@derive(Copy)
+pub struct Signal { series: Series, sy: f64, factor: f64, ay: f64, cy: f64 }
+
+pub fn multivariate(columns: Vec<Series>, blend: Blend, target: u64, mut out: Vec<u64>) {
+    if columns.len() == 1 { lttb(columns[0], target, mut out); return }
+    let signals = Signal.all(columns, blend)
+    // Nothing competes with the only signal. This is LTTB to the last bit.
+    if signals.len() == 1 { lttb(signals[0].series, target, mut out); return }
+    let series = columns[0]
+    let last = series.count - 1
+    let buckets = target - 2
+    out.push(0)
+    if signals.len() == 0 {
+        // All rows are alike, so the first of each bucket.
+        for i in 0..buckets { out.push(i * (series.count - 2) / buckets + 1) }
+    } else if buckets > 0 {
+        match series.x_type {
+            .Index => select_shared(series, IndexColumn {}, mut signals, blend.score, buckets, mut out)
+            .I64 => select_shared(series, IntegerColumn { x: series.x }, mut signals, blend.score, buckets, mut out)
+            .F64 => {
+                let sx = scale(std.num.max(series.float(0).abs(), series.float(last).abs()))
+                select_shared(series, FloatColumn { x: series.x, scale: sx }, mut signals, blend.score, buckets, mut out)
+            }
+        }
+    }
+    out.push(last)
+}
+
+/// The columns that count: those with a weight whose values are not all equal.
+fn Signal.all(columns: Vec<Series>, blend: Blend) -> Vec<Signal> {
+    let signals: Vec<Signal> = []
+    let largest = 0.0
+    for i in 0..columns.len() {
+        let series = columns[i]
+        if blend.weights[i] == 0.0 { continue }
+        let (low_at, high_at) = extremes(series, 0, series.count - 1)
+        let low = series.value(low_at)
+        let high = series.value(high_at)
+        if low == high { continue }
+        let magnitude = std.num.max(low.abs(), high.abs())
+        largest = std.num.max(largest, magnitude)
+        let weight = blend.weights[i]
+        let signal = match blend.normalize {
+            .MinMax => {
+                let sy = fine_scale(magnitude, high * 0.5 - low * 0.5)
+                Signal { series, sy, factor: weight / (high * sy - low * sy), ay: 0.0, cy: 0.0 }
+            }
+            .None => Signal { series, sy: 1.0, factor: weight, ay: 0.0, cy: 0.0 }
+        }
+        signals.push(signal)
+    }
+    // Without normalization all columns need the same scale.
+    if blend.normalize is .None {
+        for j in 0..signals.len() { signals[j].sy = scale(largest) }
+    }
+    signals
+}
+
+fn select_shared<C: Column>(series: Series, column: C, mut signals: Vec<Signal>, score: Score, buckets: u64, mut out: Vec<u64>) {
+    let inner = series.count - 2
+    let origin = Column.origin(column, 0)
+    let chosen: u64 = 0
+    let first: u64 = 1
+    let next = inner / buckets + 1
+    for i in 0..buckets {
+        // After the final bucket only the last row is left.
+        let after = if i + 1 == buckets { series.count } else { (i + 2) * inner / buckets + 1 }
+        let size = (after - next).to_f64()
+        let sum_x = 0.0
+        for at in next..after { sum_x += Column.offset(column, at, origin) }
+        for j in 0..signals.len() {
+            let signal = signals[j]
+            let sum_y = 0.0
+            for at in next..after { sum_y += signal.series.value(at) * signal.sy }
+            let ay = signal.series.value(chosen) * signal.sy
+            signals[j].ay = ay
+            signals[j].cy = sum_y / size - ay
+        }
+        chosen = match score {
+            .Max => best_shared(signals, column, origin, sum_x / size, false, first, next)
+            .Sum => best_shared(signals, column, origin, sum_x / size, true, first, next)
+        }
+        out.push(chosen)
+        origin = Column.origin(column, chosen)
+        first = next
+        next = after
+    }
+}
+
+/// The first row with the best score. Four rows at a time only look for a better one, with the same
+/// operations.
+@inline fn best_shared<C: Column>(signals: Vec<Signal>, column: C, origin: u64, cx: f64, is_sum: bool, from: u64, to: u64) -> u64 {
+    let best = -1.0
+    let chosen = from
+    let at = from
+    while at < to {
+        let end = std.num.min(at + 4, to)
+        let is_better = true
+        if at + 4 <= to {
+            let x = std.simd.f64x4.from_array([
+                Column.offset(column, at, origin), Column.offset(column, at + 1, origin),
+                Column.offset(column, at + 2, origin), Column.offset(column, at + 3, origin),
+            ])
+            let score = std.simd.f64x4.splat(0.0)
+            for signal in signals {
+                let y = std.simd.f64x4.load(signal.series.y, at * 8)
+                let height = y * std.simd.f64x4.splat(signal.sy) - std.simd.f64x4.splat(signal.ay)
+                let area = std.simd.f64x4.abs(std.simd.f64x4.splat(cx) * height - x * std.simd.f64x4.splat(signal.cy))
+                let part = area * std.simd.f64x4.splat(signal.factor)
+                score = if is_sum { score + part } else { std.simd.f64x4.max(score, part) }
+            }
+            is_better = (score > std.simd.f64x4.splat(best)).any()
+        }
+        if is_better {
+            for row in at..end {
+                let offset = Column.offset(column, row, origin)
+                let score = 0.0
+                for signal in signals {
+                    let part = (cx * (signal.series.value(row) * signal.sy - signal.ay) - offset * signal.cy).abs() * signal.factor
+                    score = if is_sum { score + part } else { std.num.max(score, part) }
+                }
+                if score > best { best = score; chosen = row }
+            }
+        }
+        at = end
+    }
+    chosen
+}
+
+/// Values far from 1 are scaled by a power of two, or the area or its factor could overflow. If half
+/// of the range is below 2^-401 all values are small, as neighbouring floats are further apart
+/// otherwise.
+fn fine_scale(largest: f64, half: f64) -> f64 {
+    if half < std.f64.from_bits(0x26E0_0000_0000_0000) { std.f64.from_bits(0x6570_0000_0000_0000) } else { scale(largest) }
+}

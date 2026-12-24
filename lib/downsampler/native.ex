@@ -14,6 +14,10 @@ if Downsampler.NativeBuild.decide() == :build do
         structs: %{"downsampler.Config" => Downsampler.Config}
 
       native(:select)
+      native(:downsample)
+      native(:select_many)
+      native(:gather)
+      native(:both)
     end
   rescue
     error in CompileError ->

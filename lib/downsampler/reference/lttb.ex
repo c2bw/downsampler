@@ -107,13 +107,14 @@ defmodule Downsampler.Reference.Lttb do
       else: largest_area(:index, x + 1, ys, at + 1, stop, triangle, best, chosen)
   end
 
-  defp x_scale(%{x_type: :f64} = series),
+  @doc "The scale for x, and for a column by its largest number."
+  def x_scale(%{x_type: :f64} = series),
     do: scale(max(abs(Series.x(series, 0)), abs(Series.x(series, series.count - 1))))
 
-  defp x_scale(_), do: 1.0
+  def x_scale(_), do: 1.0
 
-  defp scale(largest) when largest >= @large, do: @scale
-  defp scale(_), do: 1.0
+  def scale(largest) when largest >= @large, do: @scale
+  def scale(_), do: 1.0
 
   defp largest(<<y::float-little-64, rest::binary>>, largest),
     do: largest(rest, max(largest, abs(y)))

@@ -8,10 +8,26 @@ defmodule Downsampler.Reference.Columns do
 
   @doc "`:ok`, or the first problem. All of x is checked before y."
   def check(series, validity) do
+    with :ok <- check_x(series),
+         :ok <- check_width(series),
+         do: check_column(series.y, validity)
+  end
+
+  @doc "Like `check/2` for several columns, one after the other."
+  def check_many(series, validity) do
     with :ok <- check_x(series), :ok <- check_width(series) do
-      if validity == <<>>, do: check_y(series.y, 0), else: check_y(series.y, validity, 0)
+      series.ys
+      |> Enum.with_index()
+      |> Enum.find_value(:ok, fn {y, column} ->
+        with {:error, {:y_not_finite, row}} <- check_column(y, validity),
+             do: {:error, {:column_not_finite, column, row}},
+             else: (:ok -> nil)
+      end)
     end
   end
+
+  defp check_column(y, <<>>), do: check_y(y, 0)
+  defp check_column(y, validity), do: check_y(y, validity, 0)
 
   defp check_x(%{x_type: :index}), do: :ok
   defp check_x(%{count: 0}), do: :ok
