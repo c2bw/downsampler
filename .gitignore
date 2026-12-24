@@ -10,3 +10,6 @@ erl_crash.dump
 /precompiled/
 .blood/
 /examples/compare.html
+
+# Made for a release, see RELEASING.md.
+/hemoplague.checksums.json

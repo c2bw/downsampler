@@ -5,5 +5,7 @@
 2. Download them into a directory `precompiled` and publish the release.
 3. `mix hemoplague.precompile --checksums precompiled`
 4. `mix hex.publish`
+5. Delete `hemoplague.checksums.json`. The package has it, and Git ignores it. While it is there, local
+   builds use the published libraries and not the sources in `native/`.
 
 A change to a file in `native/` after step 1 needs new libraries.
