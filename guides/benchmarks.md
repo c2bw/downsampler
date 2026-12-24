@@ -24,18 +24,18 @@ target of 1,000. The second gives other rows for each column, so only the cost c
 
 | Columns | 100,000 rows, together | On their own | 1,000,000 rows, together | On their own |
 | --- | --- | --- | --- | --- |
-| 1 | 1.0 | 1.0 | 7.3 | 7.5 |
-| 2 | 1.4 | 2.0 | 13 | 16 |
-| 4 | 2.5 | 4.1 | 22 | 34 |
-| 8 | 4.7 | 8.1 | 40 | 67 |
-| 16 | 9.5 | 17 | 78 | 137 |
-| 32 | 19 | 32 | 161 | 270 |
+| 1 | 0.9 | 0.8 | 7.8 | 7.7 |
+| 2 | 1.3 | 1.8 | 13 | 17 |
+| 4 | 2.3 | 3.8 | 22 | 34 |
+| 8 | 4.1 | 7.6 | 42 | 67 |
+| 16 | 8.0 | 15 | 77 | 132 |
+| 32 | 18 | 32 | 168 | 286 |
 
-10,000,000 rows of 4 columns take 226 ms. `score: :sum`, `normalize: :none` and other targets make little
-difference. The Elixir backend takes 64 ms for 4 columns of 100,000 rows.
+10,000,000 rows of 4 columns take 214 ms. `score: :sum`, `normalize: :none` and other targets make little
+difference. The Elixir backend takes 65 ms for 4 columns of 100,000 rows.
 
-A call for 32 columns of 1,000,000 rows needed no measurable memory on top. With 40 columns, of which 8
-are copied, it was 62 MB, and with 8 columns whose 10,000 outages were bridged 88 MB.
+Columns are not copied: a call for 64 columns of 1,000,000 rows, 512 MB of input, needed less than 1 MB on
+top. With 8 columns whose 10,000 outages were bridged it was 114 MB.
 
 ## Strict gaps
 
