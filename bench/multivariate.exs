@@ -5,6 +5,21 @@
 Code.require_file("datasets.exs", __DIR__)
 alias Bench.{Datasets, Machine}
 alias Downsampler.Binary
+
+# The peak of one call, for the end of this script. In a VM of its own, as memory that earlier calls
+# left would be used again and hide it.
+with [argument] <- System.argv() do
+  columns = if argument == "bridged", do: 8, else: String.to_integer(argument)
+  {x, ys} = Datasets.columns(1_000_000, columns)
+  gaps = [Datasets.outages(1_000_000, 100, 10) | List.duplicate(nil, columns - 1)]
+  opts = if argument == "bridged", do: [validity: gaps], else: []
+  :erlang.garbage_collect()
+  Process.sleep(1_000)
+  peak = Machine.peak(fn -> Binary.multivariate_indices(x, ys, 1_000, opts) end)
+  IO.puts(peak && Float.round(peak / 1.0e6, 1))
+  System.halt()
+end
+
 Machine.print()
 native? = Downsampler.native_available?()
 backend = if native?, do: :blood, else: :elixir
@@ -64,17 +79,14 @@ if native? do
 end
 
 IO.puts("\nMemory on top at the peak of one call, 1000000 rows, target 1000, in MB\n")
-{x, all} = Datasets.columns(1_000_000, 64)
-gaps = Datasets.outages(1_000_000, 100, 10)
 
-for {name, ys, opts} <- [
-      {"8 columns", Enum.take(all, 8), []},
-      {"32 columns", Enum.take(all, 32), []},
-      {"64 columns", all, []},
-      {"8 columns, one with 10000 outages that are bridged", Enum.take(all, 8),
-       [validity: [gaps | List.duplicate(nil, 7)]]}
+for {name, argument, columns} <- [
+      {"8 columns", "8", 8},
+      {"32 columns", "32", 32},
+      {"64 columns", "64", 64},
+      {"8 columns, one with 10000 outages that are bridged", "bridged", 8}
     ],
     native? do
-  peak = Machine.peak(fn -> Binary.multivariate_indices(x, ys, 1_000, opts) end)
-  IO.puts("#{name}: #{peak && Float.round(peak / 1.0e6, 1)}, input #{div(8 * length(ys), 1)}")
+  {peak, 0} = System.cmd("mix", ["run", "--no-compile", "bench/multivariate.exs", argument])
+  IO.puts("#{name}: #{String.trim(peak)}, input #{8 * columns}")
 end
