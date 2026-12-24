@@ -1,0 +1,211 @@
+/// Runs of present rows, bridging the gaps between them, and sharing the target.
+namespace downsampler
+
+/// Present rows without a gap, both ends included.
+@derive(Copy)
+pub struct Stretch { first: u64, last: u64 }
+
+@inline pub fn Stretch.rows(stretch: Stretch) -> u64 { stretch.last - stretch.first + 1 }
+
+/// The stretches `from..to`, joined by bridges.
+@derive(Copy)
+pub struct Group { from: u64, to: u64, rows: u64 }
+
+pub fn count_rows(stretches: Vec<Stretch>) -> u64 {
+    let rows: u64 = 0
+    for stretch in stretches { rows += stretch.rows() }
+    rows
+}
+
+pub fn find_stretches(series: Series, validity: [u8], max_gap: Option<Limit>) -> Vec<Stretch> {
+    let found: Vec<Stretch> = []
+    if validity.len() == 0 {
+        if series.count > 0 { split_at_jumps(series, 0, series.count - 1, max_gap, mut found) }
+        return found
+    }
+    let at: u64 = 0
+    while at < series.count {
+        if validity[at] == 0 { at += 1; continue }
+        let first = at
+        while at < series.count && validity[at] != 0 { at += 1 }
+        split_at_jumps(series, first, at - 1, max_gap, mut found)
+    }
+    found
+}
+
+pub fn split_at_jumps(series: Series, first: u64, last: u64, max_gap: Option<Limit>, mut found: Vec<Stretch>) {
+    let start = first
+    if max_gap is .Some(limit) {
+        let longest = limit.length()
+        for at in first + 1..last + 1 {
+            if distance(series, at - 1, at) > longest {
+                found.push(Stretch { first: start, last: at - 1 })
+                start = at
+            }
+        }
+    }
+    found.push(Stretch { first: start, last })
+}
+
+/// The difference in x as a number that sorts and compares like it: for floats, the bits of half
+/// of the difference. The whole could overflow.
+@inline pub fn distance(series: Series, from: u64, to: u64) -> u64 {
+    match series.x_type {
+        .F64 => float_length(series.float(to) * 0.5 - series.float(from) * 0.5)
+        _ => (series.integer(to) - series.integer(from)).to_u64()
+    }
+}
+
+/// Adding zero turns -0.0 into 0.0. Bits of floats that are not negative sort like the floats.
+@inline pub fn float_length(half: f64) -> u64 { (half + 0.0).to_bits() }
+
+pub fn Limit.length(limit: Limit) -> u64 {
+    match limit {
+        .I64(gap) => gap.to_u64()
+        .F64(gap) => float_length(gap * 0.5)
+    }
+}
+
+/// The parts of the stretches with x from `from` to `to`.
+pub fn stretches_inside(stretches: Vec<Stretch>, series: Series, from: Limit, to: Limit) -> Vec<Stretch> {
+    let inside: Vec<Stretch> = []
+    let first = series.first_not_below(from, 0)
+    let end = series.first_beyond(to, first)
+    if first >= end { return inside }
+    for stretch in stretches {
+        let a = std.num.max(stretch.first, first)
+        let b = std.num.min(stretch.last, end - 1)
+        if a <= b { inside.push(Stretch { first: a, last: b }) }
+    }
+    inside
+}
+
+/// The first position from `from` on with x not below the limit, by bisection.
+pub fn Series.first_not_below(series: Series, limit: Limit, from: u64) -> u64 {
+    let low = from
+    let high = series.count
+    while low < high {
+        let middle = low + (high - low) / 2
+        let is_below = match limit {
+            .I64(value) => series.integer(middle) < value
+            .F64(value) => series.float(middle) < value
+        }
+        if is_below { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+/// The first position from `from` on with x beyond the limit. It is usually near, so this looks in
+/// growing steps before the bisection.
+pub fn Series.first_beyond(series: Series, limit: Limit, from: u64) -> u64 {
+    let low = from
+    let high = from
+    let step: u64 = 16
+    while high < series.count && !series.is_beyond(limit, high) {
+        low = high + 1
+        high = std.num.min(high + step, series.count)
+        step *= 2
+    }
+    while low < high {
+        let middle = low + (high - low) / 2
+        if series.is_beyond(limit, middle) { high = middle } else { low = middle + 1 }
+    }
+    low
+}
+
+@inline pub fn Series.is_beyond(series: Series, limit: Limit, at: u64) -> bool {
+    match limit {
+        .I64(value) => series.integer(at) > value
+        .F64(value) => series.float(at) > value
+    }
+}
+
+/// Bridges the shortest gaps until the others cost at most half of the target: that many points more
+/// than one stretch without gaps would need. The rest is then left for long stretches. Gaps of the
+/// same length are bridged together.
+pub fn bridge(stretches: Vec<Stretch>, series: Series, target: u64, minimum: u64) -> Vec<Group> {
+    let needs: u64 = 0
+    for stretch in stretches { needs += std.num.min(stretch.rows(), minimum) }
+    let without_gaps = std.num.min(count_rows(stretches), minimum)
+    let limit = std.num.min(target, without_gaps + target / 2)
+    let longest = if needs > limit { longest_bridged(stretches, series, needs, limit, minimum) } else { Option<u64>.None }
+    let groups: Vec<Group> = []
+    let from: u64 = 0
+    let rows: u64 = 0
+    for i in 0..stretches.len() {
+        rows += stretches[i].rows()
+        let is_bridged = i + 1 < stretches.len() && match longest {
+            .Some(length) => distance(series, stretches[i].last, stretches[i + 1].first) <= length
+            .None => false
+        }
+        if !is_bridged {
+            groups.push(Group { from, to: i + 1, rows })
+            from = i + 1
+            rows = 0
+        }
+    }
+    groups
+}
+
+/// Something at an index, to be sorted by a number.
+@derive(Copy)
+pub struct Ranked { by: u64, at: u64 }
+
+pub fn longest_bridged(stretches: Vec<Stretch>, series: Series, needs: u64, limit: u64, minimum: u64) -> Option<u64> {
+    let gaps: Vec<Ranked> = Vec.with_capacity<Ranked>(stretches.len())
+    for at in 0..stretches.len() - 1 {
+        gaps.push(Ranked { by: distance(series, stretches[at].last, stretches[at + 1].first), at })
+    }
+    gaps.sort_unstable_by { a, b => a.by.cmp(b.by) }
+    // For the first stretch of a group, the last one, and the other way round. Rows are at both.
+    let last = Vec.from_fn<u64>(stretches.len()) { i => i }
+    let first = Vec.from_fn<u64>(stretches.len()) { i => i }
+    let rows = Vec.from_fn<u64>(stretches.len()) { i => stretches[i].rows() }
+    let longest = Option<u64>.None
+    let open = needs
+    for gap in gaps {
+        let is_same = match longest { .Some(length) => length == gap.by, .None => false }
+        if open <= limit && !is_same { break }
+        let start = first[gap.at]
+        let stop = last[gap.at + 1]
+        let left = rows[gap.at]
+        let right = rows[gap.at + 1]
+        let joined = left + right
+        open = open - std.num.min(left, minimum) - std.num.min(right, minimum) + std.num.min(joined, minimum)
+        last[start] = stop
+        first[stop] = start
+        rows[start] = joined
+        rows[stop] = joined
+        longest = .Some(gap.by)
+    }
+    longest
+}
+
+/// First what each group needs, then the rest in proportion to the rows that are left, by largest
+/// remainder, the earliest first. All products are of numbers below 2^32.
+pub fn share(groups: Vec<Group>, minimum: u64, target: u64) -> Vec<u64> {
+    let spare = target
+    let left: u64 = 0
+    for group in groups {
+        let need = std.num.min(group.rows, minimum)
+        spare -= need
+        left += group.rows - need
+    }
+    let points: Vec<u64> = Vec.with_capacity<u64>(groups.len())
+    let remainders: Vec<Ranked> = Vec.with_capacity<Ranked>(groups.len())
+    let rest = spare
+    for i in 0..groups.len() {
+        let need = std.num.min(groups[i].rows, minimum)
+        let part = spare * (groups[i].rows - need)
+        if left == 0 { points.push(need); continue }
+        points.push(need + part / left)
+        remainders.push(Ranked { by: part % left, at: i })
+        rest -= part / left
+    }
+    if rest == 0 || left == 0 { return points }
+    remainders.sort_unstable_by { a, b =>
+        if a.by == b.by { a.at.cmp(b.at) } else { b.by.cmp(a.by) }
+    }
+    for i in 0..rest { points[remainders[i].at] += 1 }
+    points
+}

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Downsampler: algorithms compared</title>
+<style>
+  :root { color-scheme: light dark; --page: #f7f7f7; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --series: #257de0; --original: #c2c2c2; }
+  @media (prefers-color-scheme: dark) { :root { --page: #101010; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --series: #338ced; --original: #5c5c5c; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0; }
+  p { margin: 0; color: var(--ink-2); max-width: 75ch; }
+  form { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 24px 0 16px; align-items: center; }
+  fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 4px 14px; flex-wrap: wrap; }
+  legend { float: left; margin-right: 14px; color: var(--ink-2); }
+  label { cursor: pointer; }
+  select { font: inherit; padding: 4px 8px; }
+  .legend { display: flex; gap: 20px; color: var(--ink-2); margin-bottom: 12px; font-size: 13px; }
+  .legend i { display: inline-block; width: 18px; border-top: 2px solid; margin-right: 6px; vertical-align: middle; }
+  #charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px; }
+  figure { margin: 0; padding: 14px 16px 10px; background: var(--surface); border-radius: 8px; min-width: 0; }
+  figcaption { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; flex-wrap: wrap; }
+  figcaption span { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+  canvas { display: block; width: 100%; height: 220px; }
+  #tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--axis);
+    border-radius: 6px; padding: 6px 10px; font-size: 13px; display: none; font-variant-numeric: tabular-nums; }
+  #tip b { display: block; }
+  #tip span { color: var(--ink-2); }
+  .scroll { overflow-x: auto; margin-top: 28px; }
+  table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  caption { text-align: left; color: var(--ink-2); padding-bottom: 6px; }
+  th, td { text-align: right; padding: 5px 16px 5px 0; border-bottom: 1px solid var(--grid); font-weight: normal; }
+  th { color: var(--ink-2); } th:first-child, td:first-child { text-align: left; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Algorithms compared</h1>
+  <p id="about"></p>
+  <form>
+    <label>Series <select id="series"></select></label>
+    <fieldset id="targets"><legend>Target</legend></fieldset>
+  </form>
+  <div class="legend"><span><i style="border-color: var(--original)"></i>Original</span><span><i style="border-color: var(--series)"></i>Selected points</span></div>
+  <div id="charts"></div>
+  <div class="scroll"><table id="table"><caption></caption><thead></thead><tbody></tbody></table></div>
+  <div id="tip"><b></b><span></span></div>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const data = JSON.parse(document.getElementById("data").textContent)
+const byId = id => document.getElementById(id)
+const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e }
+const decode = text => new Float64Array(Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer)
+const number = new Intl.NumberFormat("en")
+const clock = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" })
+const pad = { left: 44, right: 10, top: 8, bottom: 22 }
+for (const s of data.series) { s.x = decode(s.x); s.y = decode(s.y) }
+const state = { series: 0, target: 500 }
+
+data.series.forEach((s, i) => byId("series").append(Object.assign(el("option", s.title), { value: i })))
+for (const target of [100, 500, 1000, 2000]) {
+  const label = el("label")
+  const input = Object.assign(el("input"), { type: "radio", name: "target", value: target, checked: target === state.target })
+  input.onchange = () => { state.target = target; render() }
+  label.append(input, " " + number.format(target))
+  byId("targets").append(label)
+}
+byId("series").onchange = e => { state.series = +e.target.value; render() }
+
+const names = [...new Set(data.series[0].results.map(r => r.name))]
+const charts = ["Original", ...names].map(name => {
+  const figure = el("figure"), caption = el("figcaption"), canvas = el("canvas"), info = el("span")
+  caption.append(el("h2", name), info)
+  canvas.setAttribute("role", "img")
+  figure.append(caption, canvas)
+  byId("charts").append(figure)
+  const chart = { name, canvas, info }
+  canvas.onpointermove = e => hover(chart, e)
+  canvas.onpointerleave = () => { byId("tip").style.display = "none"; draw(chart) }
+  return chart
+})
+
+function ticks(low, high) {
+  const raw = (high - low) / 4, power = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 2.5, 5, 10].map(m => m * power).find(s => s >= raw)
+  const out = []
+  for (let v = Math.ceil(low / step) * step; v <= high; v += step) out.push(v)
+  return out
+}
+
+function scales(series, canvas) {
+  const width = canvas.clientWidth, height = canvas.clientHeight
+  let low = Infinity, high = -Infinity
+  for (const v of series.y) { if (v < low) low = v; if (v > high) high = v }
+  const from = series.x[0], to = series.x[series.x.length - 1]
+  const w = width - pad.left - pad.right, h = height - pad.top - pad.bottom
+  return { width, height, low, high, from, to,
+    x: v => pad.left + (v - from) / (to - from) * w,
+    y: v => pad.top + (high - v) / (high - low) * h }
+}
+
+// offsets has the start of each segment, and the count at the end.
+function line(ctx, series, scale, rows, offsets, color, width) {
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = "round"
+  ctx.beginPath()
+  for (let s = 0; s + 1 < offsets.length; s++) {
+    for (let i = offsets[s]; i < offsets[s + 1]; i++) {
+      const row = rows ? rows[i] : i, x = scale.x(series.x[row]), y = scale.y(series.y[row])
+      if (i === offsets[s]) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+    }
+  }
+  ctx.stroke()
+}
+
+function draw(chart, marked) {
+  const series = data.series[state.series], style = getComputedStyle(document.documentElement)
+  const color = name => style.getPropertyValue(name).trim()
+  const ratio = window.devicePixelRatio || 1, scale = scales(series, chart.canvas), ctx = chart.canvas.getContext("2d")
+  chart.canvas.width = scale.width * ratio; chart.canvas.height = scale.height * ratio
+  ctx.scale(ratio, ratio)
+  ctx.font = "12px system-ui, sans-serif"; ctx.lineWidth = 1
+  for (const v of ticks(scale.low, scale.high)) {
+    const y = Math.round(scale.y(v)) + 0.5
+    ctx.strokeStyle = color("--grid"); ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(scale.width - pad.right, y); ctx.stroke()
+    ctx.fillStyle = color("--ink-2"); ctx.textAlign = "right"; ctx.textBaseline = "middle"
+    ctx.fillText(number.format(v) + series.unit, pad.left - 6, y)
+  }
+  ctx.textBaseline = "alphabetic"
+  for (const [part, align] of [[0, "left"], [0.5, "center"], [1, "right"]]) {
+    const time = scale.from + (scale.to - scale.from) * part
+    ctx.textAlign = align; ctx.fillText(clock.format(time), scale.x(time), scale.height - 5)
+  }
+  line(ctx, series, scale, null, series.offsets, color("--original"), 1)
+  if (chart.result) line(ctx, series, scale, chart.result.rows, chart.result.offsets, color("--series"), 1.25)
+  if (marked !== undefined) {
+    const x = scale.x(series.x[marked]), y = scale.y(series.y[marked])
+    ctx.strokeStyle = color("--axis"); ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, scale.height - pad.bottom); ctx.stroke()
+    ctx.fillStyle = color(chart.result ? "--series" : "--ink-2"); ctx.strokeStyle = color("--surface"); ctx.lineWidth = 2
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke()
+  }
+}
+
+function hover(chart, event) {
+  const series = data.series[state.series], scale = scales(series, chart.canvas), box = chart.canvas.getBoundingClientRect()
+  const count = chart.result ? chart.result.rows.length : series.x.length, row = i => chart.result ? chart.result.rows[i] : i
+  const at = event.clientX - box.left
+  let low = 0, high = count - 1
+  while (low < high) { const middle = (low + high) >> 1; if (scale.x(series.x[row(middle)]) < at) low = middle + 1; else high = middle }
+  if (low > 0 && at - scale.x(series.x[row(low - 1)]) < scale.x(series.x[row(low)]) - at) low--
+  const found = row(low)
+  draw(chart, found)
+  const tip = byId("tip")
+  tip.children[0].textContent = series.y[found].toFixed(1) + series.unit
+  tip.children[1].textContent = clock.format(series.x[found]) + ", row " + number.format(found)
+  tip.style.display = "block"
+  tip.style.left = Math.min(event.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"
+  tip.style.top = event.clientY + 14 + "px"
+}
+
+function time(us) { return us < 1000 ? us + " µs" : (us / 1000).toFixed(1) + " ms" }
+
+function render() {
+  const series = data.series[state.series]
+  for (const chart of charts) {
+    chart.result = series.results.find(r => r.name === chart.name && r.target === state.target)
+    const count = chart.result ? chart.result.rows.length : series.x.length
+    chart.info.textContent = number.format(count) + " points" + (chart.result ? ", " + time(chart.result.microseconds) : "")
+    chart.canvas.setAttribute("aria-label", chart.name + ", " + number.format(count) + " points of " + series.title)
+    draw(chart)
+  }
+  byId("about").textContent = "Each chart draws the selected points over the original of " + number.format(series.x.length) +
+    " points. Times are medians of 15 calls with packed input on the " + data.backend + " backend, measured when this page was made."
+  const table = byId("table"), targets = [100, 500, 1000, 2000]
+  table.caption.textContent = series.title + ": selected points and time for each target"
+  const row = (tag, cells) => { const tr = el("tr"); tr.append(...cells.map(c => el(tag, c))); return tr }
+  table.tHead.replaceChildren(row("th", ["Algorithm", ...targets.map(number.format)]))
+  table.tBodies[0].replaceChildren(...names.map(name => row("td", [name, ...targets.map(target => {
+    const r = series.results.find(r => r.name === name && r.target === target)
+    return number.format(r.rows.length) + " / " + time(r.microseconds)
+  })])))
+}
+
+addEventListener("resize", () => charts.forEach(c => draw(c)))
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => charts.forEach(c => draw(c)))
+render()
+</script>
+</body>
+</html>

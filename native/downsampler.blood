@@ -1,0 +1,161 @@
+/// The entry point, and the types that it shares with Elixir. The rules are those of the design
+/// and of the backend in pure Elixir, down to the order of floating point operations.
+namespace downsampler
+
+pub enum Algorithm { Lttb, Minmax, MinmaxLttb, M4, EveryNth }
+
+/// With `Index`, the x column is empty and the x of a row is its index.
+@derive(Copy)
+pub enum XType { Index, I64, F64 }
+
+@derive(Copy)
+pub enum BucketBy { X, Count }
+
+@derive(Copy)
+pub enum Limit { I64(i64), F64(f64) }
+
+pub struct Config {
+    algorithm: Algorithm
+    x_type: XType
+    bucket_by: BucketBy
+    ratio: u64
+    max_gap: Option<Limit>
+    x_range: Option<(Limit, Limit)>
+}
+
+/// What is wrong with the data, with the first row where it is.
+pub enum Problem {
+    XUnsorted(u64)
+    XNotFinite(u64)
+    YNotFinite(u64)
+    XTooWide
+}
+
+/// Selects rows. Returns their indices and the offsets of the segments, both as packed u64.
+///
+/// The caller has checked that the columns have the same number of rows, less than 2^32, and that
+/// the target is at least the minimum of the algorithm.
+pub fn select(x: [u8], y: [u8], validity: [u8], target: u64, config: Config) -> (Vec<u8>, Vec<u8>) fails { Problem } {
+    let series = Series { x_type: config.x_type, x, y, first: 0, count: y.len() / 8 }
+    check(series, validity)?
+    let stretches = find_stretches(series, validity, config.max_gap)
+    let out = Output.new()
+    match config.x_range {
+        .Some(range) => {
+            let inside = stretches_inside(stretches, series, range.0, range.1)
+            select_range(series, inside, target, config, mut out)
+        }
+        .None => select_stretches(series, stretches, target, config, mut out)
+    }
+    let Output { indices, offsets } = move out
+    (indices, offsets)
+}
+
+pub struct Output { indices: Vec<u8>, offsets: Vec<u8> }
+
+pub fn Output.new() -> Output {
+    let offsets: Vec<u8> = []
+    offsets.push_u64_le(0)
+    Output { indices: [], offsets }
+}
+
+pub fn Output.push(mut out: Output, row: u64) { out.indices.push_u64_le(row) }
+
+/// Ends a segment.
+pub fn Output.close(mut out: Output) { out.offsets.push_u64_le(out.indices.len() / 8) }
+
+pub fn Output.push_stretch(mut out: Output, stretch: Stretch) {
+    for row in stretch.first..stretch.last + 1 { out.push(row) }
+}
+
+pub fn select_stretches(series: Series, stretches: Vec<Stretch>, target: u64, config: Config, mut out: Output) {
+    if target >= count_rows(stretches) {
+        for stretch in stretches {
+            out.push_stretch(stretch)
+            out.close()
+        }
+        return
+    }
+    let minimum = config.algorithm.minimum()
+    let groups = bridge(stretches, series, target, minimum)
+    let points = share(groups, minimum, target)
+    let positions: Vec<u64> = []
+    for i in 0..groups.len() {
+        let members = stretches.view_of()[groups[i].from..groups[i].to]
+        select_group(series, members, groups[i].rows, points[i], config, mut positions, mut out)
+        out.close()
+    }
+}
+
+/// With a range the algorithm runs once over all rows in it, and gaps only group the result.
+pub fn select_range(series: Series, stretches: Vec<Stretch>, target: u64, config: Config, mut out: Output) {
+    let rows = count_rows(stretches)
+    if target >= rows {
+        for stretch in stretches {
+            out.push_stretch(stretch)
+            out.close()
+        }
+        return
+    }
+    let chosen = Output.new()
+    let positions: Vec<u64> = []
+    select_group(series, stretches, rows, target, config, mut positions, mut chosen)
+    let at: u64 = 0
+    let is_open = false
+    for i in 0..chosen.indices.len() / 8 {
+        let row = std.bytes.load_u64_le(chosen.indices, i * 8)
+        while row > stretches[at].last {
+            if is_open { out.close() }
+            is_open = false
+            at += 1
+        }
+        out.push(row)
+        is_open = true
+    }
+    if is_open { out.close() }
+}
+
+/// Selects among the rows of neighbouring stretches as if they had no gaps between them.
+pub fn select_group(series: Series, members: [Stretch], rows: u64, points: u64, config: Config, mut positions: Vec<u64>, mut out: Output) {
+    if points == rows {
+        for stretch in members { out.push_stretch(stretch) }
+        return
+    }
+    positions.clear()
+    if members.len() == 1 {
+        let first = members[0].first
+        run(series.slice(first, rows), points, config, mut positions)
+        for position in positions { out.push(first + position) }
+        return
+    }
+    // The rows between the stretches are missing, so the others are copied.
+    let columns = Columns.gather(series, members, rows)
+    run(columns.series(), points, config, mut positions)
+    let at: u64 = 0
+    let before: u64 = 0
+    for position in positions {
+        while position - before >= members[at].rows() {
+            before += members[at].rows()
+            at += 1
+        }
+        out.push(members[at].first + position - before)
+    }
+}
+
+pub fn run(series: Series, target: u64, config: Config, mut out: Vec<u64>) {
+    match config.algorithm {
+        .EveryNth => every_nth(series, target, mut out)
+        .Lttb => lttb(series, target, mut out)
+        .M4 => m4(series, target, config, mut out)
+        .Minmax => minmax(series, target, config, mut out)
+        .MinmaxLttb => minmax_lttb(series, target, config, mut out)
+    }
+}
+
+pub fn Algorithm.minimum(algorithm: Algorithm) -> u64 {
+    match algorithm {
+        .EveryNth => 1
+        .M4 => 4
+        .Lttb | .Minmax | .MinmaxLttb => 2
+    }
+}

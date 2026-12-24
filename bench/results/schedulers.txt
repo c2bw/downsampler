@@ -1,0 +1,10 @@
+Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz, 24 schedulers
+Elixir 1.20.2, Erlang/OTP 29, downsampler fd17033
+Native backend: true
+
+Delay of a process that sleeps for 1 ms
+
+idle: 50%: 999 us, 99%: 1088 us, 100%: 2926 us
+1 callers of lttb: 50%: 999 us, 99%: 1154 us, 100%: 3564 us
+12 callers of lttb: 50%: 999 us, 99%: 1313 us, 100%: 3904 us
+24 callers of lttb: 50%: 2023 us, 99%: 6291 us, 100%: 10096 us

@@ -1,0 +1,14 @@
+namespace downsampler
+
+pub fn m4(series: Series, target: u64, config: Config, mut out: Vec<u64>) {
+    let buckets = Buckets.new(series, target / 4, config)
+    while buckets.next(series) is .Some(bucket) {
+        let (low, high) = extremes(series, bucket.first, bucket.last)
+        let a = std.num.min(low, high)
+        let b = std.num.max(low, high)
+        out.push(bucket.first)
+        if a != bucket.first { out.push(a) }
+        if b != a { out.push(b) }
+        if bucket.last != b { out.push(bucket.last) }
+    }
+}

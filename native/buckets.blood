@@ -1,0 +1,72 @@
+/// Buckets of equal width or of equal count. A row on a limit belongs to the earlier bucket, and
+/// the last bucket takes all remaining rows.
+namespace downsampler
+
+/// Walks over the buckets. `next` skips empty ones.
+pub struct Buckets { limits: Limits, count: u64, buckets: u64, bucket: u64, at: u64 }
+
+/// How to compute the upper limit of a bucket. `One` is for x that are all equal.
+@derive(Copy)
+pub enum Limits {
+    One
+    Position
+    Integer { from: i64, width: i64, rest: i64 }
+    Float { from: f64, to: f64 }
+}
+
+pub fn Buckets.new(series: Series, buckets: u64, config: Config) -> Buckets {
+    let last = series.count - 1
+    let limits = match config.bucket_by {
+        .Count => Limits.Position
+        .X => match config.x_range {
+            .Some((.I64(from), .I64(to))) => integer_limits(from, to, buckets)
+            .Some((.F64(from), .F64(to))) => float_limits(from, to)
+            _ => match series.x_type {
+                .F64 => float_limits(series.float(0), series.float(last))
+                _ => integer_limits(series.integer(0), series.integer(last), buckets)
+            }
+        }
+    }
+    Buckets { limits, count: series.count, buckets, bucket: 0, at: 0 }
+}
+
+fn integer_limits(from: i64, to: i64, buckets: u64) -> Limits {
+    let k = buckets.to_i64()
+    if from == to { Limits.One } else { Limits.Integer { from, width: (to - from) / k, rest: (to - from) % k } }
+}
+
+fn float_limits(from: f64, to: f64) -> Limits {
+    if from == to { Limits.One } else { Limits.Float { from, to } }
+}
+
+/// The next bucket that is not empty.
+pub fn Buckets.next(mut buckets: Buckets, series: Series) -> Option<Stretch> {
+    while buckets.at < buckets.count {
+        let first = buckets.at
+        buckets.bucket += 1
+        let end = if buckets.bucket == buckets.buckets { buckets.count } else { buckets.end(series) }
+        if end > first {
+            buckets.at = end
+            return .Some(Stretch { first, last: end - 1 })
+        }
+    }
+    .None
+}
+
+/// The position after bucket number `bucket`, counted from 1. Exact for integers: the numbers of
+/// buckets are below 2^31, so `rest * i` fits. The form for floats cannot overflow.
+fn Buckets.end(buckets: Buckets, series: Series) -> u64 {
+    let i = buckets.bucket
+    match buckets.limits {
+        .One => buckets.count
+        .Position => i * (buckets.count - 1) / buckets.buckets + 1
+        .Integer { from, width, rest } => {
+            let k = i.to_i64()
+            series.first_beyond(Limit.I64(from + width * k + rest * k / buckets.buckets.to_i64()), buckets.at)
+        }
+        .Float { from, to } => {
+            let t = i.to_f64() / buckets.buckets.to_f64()
+            series.first_beyond(Limit.F64(from * (1.0 - t) + to * t), buckets.at)
+        }
+    }
+}

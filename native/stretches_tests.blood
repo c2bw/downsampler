@@ -1,0 +1,18 @@
+namespace downsampler.stretches_tests
+
+fn groups(rows: [u64]) -> Vec<downsampler.Group> {
+    [downsampler.Group { from: 0, to: 1, rows: n } for n in rows]
+}
+
+test "the budget goes to the largest remainders" {
+    assert downsampler.share(groups([10, 5, 3]), 2, 9) == [4, 3, 2]
+    assert downsampler.share(groups([6, 5]), 2, 7) == [4, 3]
+    assert downsampler.share(groups([5, 5]), 2, 5) == [3, 2]
+    assert downsampler.share(groups([1, 100]), 2, 3) == [1, 2]
+}
+
+test "the largest numbers do not overflow" {
+    let most: u64 = 0xFFFF_FFFF
+    let points = downsampler.share(groups([most / 2, most / 2]), 4, most - 2)
+    assert points[0] + points[1] == most - 2
+}

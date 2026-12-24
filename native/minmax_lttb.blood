@@ -1,0 +1,18 @@
+/// MinMax to preselect, then LTTB, by Jeroen and Jonas Van Der Donckt.
+namespace downsampler
+
+pub fn minmax_lttb(series: Series, target: u64, config: Config, mut out: Vec<u64>) {
+    if series.count / target <= config.ratio { lttb(series, target, mut out); return }
+    let rows: Vec<u64> = Vec.with_capacity<u64>(target * config.ratio + 2)
+    let inner = series.slice(1, series.count - 2)
+    minmax(inner, target * config.ratio, config, mut rows)
+    if rows.len() + 2 < target { lttb(series, target, mut out); return }
+    let columns = Columns.with_capacity(series.x_type, rows.len() + 2)
+    columns.push(series, 0)
+    for row in rows { columns.push(series, row + 1) }
+    columns.push(series, series.count - 1)
+    lttb(columns.series(), target, mut out)
+    // The first and the last position are the endpoints.
+    for i in 1..target - 1 { out[i] = rows[out[i] - 1] + 1 }
+    out[target - 1] = series.count - 1
+}

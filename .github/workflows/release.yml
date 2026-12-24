@@ -1,0 +1,62 @@
+# Builds the native libraries for a tag and attaches them to a draft release. The rest is described in
+# RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        # The oldest system of each kind, as a library does not run with an older glibc.
+        os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15]
+    env:
+      BLOOD_VERSION: 0.0.22
+      DOWNSAMPLER_NATIVE: 1
+      HEMOPLAGUE_BUILD: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        if: runner.os == 'Linux'
+        with:
+          otp-version: '27'
+          elixir-version: '1.17'
+      - name: Install Elixir
+        if: runner.os == 'macOS'
+        run: |
+          brew install elixir
+          mix local.hex --force
+      - name: Install Blood
+        run: |
+          curl -fsSLO "https://github.com/anomalyco/blood/raw/v$BLOOD_VERSION/tools/install/install.sh"
+          sh install.sh --version "$BLOOD_VERSION"
+          rm install.sh
+      - run: mix deps.get --check-locked
+      - run: mix test
+      - run: mix hemoplague.precompile --output precompiled
+      - uses: actions/upload-artifact@v7
+        with:
+          name: precompiled-${{ matrix.os }}
+          path: precompiled/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: precompiled
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes-file CHANGELOG.md precompiled/*
+        env:
+          GH_TOKEN: ${{ github.token }}

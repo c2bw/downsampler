@@ -1,0 +1,136 @@
+/// Largest triangle three buckets, by Sveinn Steinarsson. The operations and their order are part of
+/// the contract with the Elixir backend: do not rearrange them.
+namespace downsampler
+
+pub fn lttb(series: Series, target: u64, mut out: Vec<u64>) {
+    let last = series.count - 1
+    out.push(0)
+    let buckets = target - 2
+    if buckets == 0 { out.push(last); return }
+    let sx = match series.x_type {
+        .F64 => scale(std.num.max(series.float(0).abs(), series.float(last).abs()))
+        _ => 1.0
+    }
+    let sy = scale(largest(series))
+    // One loop for each type of x, as a choice for each row would take most of the time.
+    match series.x_type {
+        .Index => select_triangles(series, IndexColumn {}, buckets, sy, mut out)
+        .I64 => select_triangles(series, IntegerColumn { x: series.x }, buckets, sy, mut out)
+        .F64 => select_triangles(series, FloatColumn { x: series.x, scale: sx }, buckets, sy, mut out)
+    }
+    out.push(last)
+}
+
+/// Differences in x as floats. Integers are subtracted first, so no digit of a timestamp is lost.
+/// An origin is the bits of an x.
+pub trait Column {
+    fn origin(column: Self, at: u64) -> u64
+    fn offset(column: Self, at: u64, origin: u64) -> f64
+}
+
+@derive(Copy) pub struct IndexColumn {}
+@derive(Copy) pub struct IntegerColumn { x: [u8] }
+@derive(Copy) pub struct FloatColumn { x: [u8], scale: f64 }
+
+impl Column for IndexColumn {
+    fn origin(_column: Self, at: u64) -> u64 { at }
+    @inline @overflow(wrap) fn offset(_column: Self, at: u64, origin: u64) -> f64 { (at - origin).to_i64().to_f64() }
+}
+
+/// The width of all x was checked, so no difference overflows.
+impl Column for IntegerColumn {
+    fn origin(column: Self, at: u64) -> u64 { std.bytes.load_u64_le(column.x, at * 8) }
+    @inline @overflow(wrap) fn offset(column: Self, at: u64, origin: u64) -> f64 {
+        (std.bytes.load_u64_le(column.x, at * 8) - origin).to_i64().to_f64()
+    }
+}
+
+/// The origin is scaled already.
+impl Column for FloatColumn {
+    fn origin(column: Self, at: u64) -> u64 { (load_float(column.x, at) * column.scale).to_bits() }
+    @inline fn offset(column: Self, at: u64, origin: u64) -> f64 {
+        load_float(column.x, at) * column.scale - std.f64.from_bits(origin)
+    }
+}
+
+fn select_triangles<C: Column>(series: Series, column: C, buckets: u64, sy: f64, mut out: Vec<u64>) {
+    let inner = series.count - 2
+    let origin = Column.origin(column, 0)
+    let ay = series.value(0) * sy
+    let first: u64 = 1
+    let next = inner / buckets + 1
+    for i in 0..buckets {
+        // After the final bucket only the last row is left.
+        let after = if i + 1 == buckets { series.count } else { (i + 2) * inner / buckets + 1 }
+        let sum_x = 0.0
+        let sum_y = 0.0
+        for at in next..after {
+            sum_x += Column.offset(column, at, origin)
+            sum_y += series.value(at) * sy
+        }
+        let size = (after - next).to_f64()
+        let triangle = Triangle { ay, cx: sum_x / size, cy: sum_y / size - ay, sy }
+        let chosen = triangle.largest(series, column, origin, first, next)
+        out.push(chosen)
+        origin = Column.origin(column, chosen)
+        ay = series.value(chosen) * sy
+        first = next
+        next = after
+    }
+}
+
+/// The selected point `a`, and the average point `c` relative to it.
+@derive(Copy)
+pub struct Triangle { ay: f64, cx: f64, cy: f64, sy: f64 }
+
+@inline fn Triangle.area(t: Triangle, y: f64, offset: f64) -> f64 {
+    (t.cx * (y * t.sy - t.ay) - offset * t.cy).abs()
+}
+
+/// The first row with the largest area. Four rows at a time only look for a larger one, with the
+/// same operations.
+fn Triangle.largest<C: Column>(t: Triangle, series: Series, column: C, origin: u64, from: u64, to: u64) -> u64 {
+    let best = -1.0
+    let chosen = from
+    let at = from
+    let sy = std.simd.f64x4.splat(t.sy)
+    let ay = std.simd.f64x4.splat(t.ay)
+    let cx = std.simd.f64x4.splat(t.cx)
+    let cy = std.simd.f64x4.splat(t.cy)
+    while at < to {
+        let end = std.num.min(at + 4, to)
+        let is_larger = true
+        if at + 4 <= to {
+            let y = std.simd.f64x4.load(series.y, at * 8)
+            let x = std.simd.f64x4.from_array([
+                Column.offset(column, at, origin), Column.offset(column, at + 1, origin),
+                Column.offset(column, at + 2, origin), Column.offset(column, at + 3, origin),
+            ])
+            let area = cx * (y * sy - ay) - x * cy
+            is_larger = ((area > std.simd.f64x4.splat(best)) | (area < std.simd.f64x4.splat(-best))).any()
+        }
+        if is_larger {
+            for row in at..end {
+                let area = t.area(series.value(row), Column.offset(column, row, origin))
+                if area > best { best = area; chosen = row }
+            }
+        }
+        at = end
+    }
+    chosen
+}
+
+/// Floats from 2^400 on are scaled by 2^-600, or the areas could overflow.
+fn scale(largest: f64) -> f64 {
+    let large = std.f64.from_bits(0x58F0_0000_0000_0000)
+    if largest >= large { std.f64.from_bits(0x1A70_0000_0000_0000) } else { 1.0 }
+}
+
+fn largest(series: Series) -> f64 {
+    let largest = 0.0
+    for at in 0..series.count {
+        let y = series.value(at).abs()
+        if y > largest { largest = y }
+    }
+    largest
+}

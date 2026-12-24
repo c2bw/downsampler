@@ -1,0 +1,40 @@
+namespace downsampler
+
+pub fn minmax(series: Series, target: u64, config: Config, mut out: Vec<u64>) {
+    let buckets = Buckets.new(series, target / 2, config)
+    while buckets.next(series) is .Some(bucket) {
+        let (low, high) = extremes(series, bucket.first, bucket.last)
+        out.push(std.num.min(low, high))
+        if low != high { out.push(std.num.max(low, high)) }
+    }
+}
+
+/// The positions of the first minimum and the first maximum.
+///
+/// Eight rows at a time only look for a block with a new extreme, which is rare. That block is then
+/// searched row by row, so the first row wins as it would without blocks.
+pub fn extremes(series: Series, first: u64, last: u64) -> (u64, u64) {
+    let state = Extremes { low: series.value(first), high: series.value(first), low_at: first, high_at: first }
+    let at = first + 1
+    while at + 8 <= last + 1 {
+        let a = std.simd.f64x4.load(series.y, at * 8)
+        let b = std.simd.f64x4.load(series.y, at * 8 + 32)
+        let low = std.simd.f64x4.splat(state.low)
+        let high = std.simd.f64x4.splat(state.high)
+        let is_new = (a < low) | (a > high) | (b < low) | (b > high)
+        if is_new.any() { state.search(series, at, at + 8) }
+        at += 8
+    }
+    state.search(series, at, last + 1)
+    (state.low_at, state.high_at)
+}
+
+pub struct Extremes { low: f64, high: f64, low_at: u64, high_at: u64 }
+
+pub fn Extremes.search(mut state: Extremes, series: Series, from: u64, to: u64) {
+    for at in from..to {
+        let y = series.value(at)
+        if y < state.low { state.low = y; state.low_at = at }
+        if y > state.high { state.high = y; state.high_at = at }
+    }
+}

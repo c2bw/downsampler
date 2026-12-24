@@ -1,0 +1,138 @@
+/// Packed columns, and the checks of what is in them.
+namespace downsampler
+
+/// Rows without holes, addressed by position from 0. This is all that an algorithm sees.
+@derive(Copy)
+pub struct Series {
+    x_type: XType
+    x: [u8]
+    y: [u8]
+    /// With `XType.Index`, the x of position 0.
+    first: u64
+    count: u64
+}
+
+@inline pub fn Series.integer(series: Series, at: u64) -> i64 {
+    match series.x_type {
+        .Index => (series.first + at).to_i64()
+        _ => load_integer(series.x, at)
+    }
+}
+
+@inline pub fn Series.float(series: Series, at: u64) -> f64 { load_float(series.x, at) }
+
+@inline pub fn Series.value(series: Series, at: u64) -> f64 { load_float(series.y, at) }
+
+@inline pub fn load_integer(bytes: [u8], at: u64) -> i64 { std.bytes.load_u64_le(bytes, at * 8).to_i64() }
+
+@inline pub fn load_float(bytes: [u8], at: u64) -> f64 {
+    std.f64.from_bits(std.bytes.load_u64_le(bytes, at * 8))
+}
+
+pub fn Series.slice(series: Series, first: u64, count: u64) -> Series {
+    let x = match series.x_type {
+        .Index => series.x
+        _ => series.x[first * 8..(first + count) * 8]
+    }
+    Series { x_type: series.x_type, x, y: series.y[first * 8..(first + count) * 8], first: series.first + first, count }
+}
+
+/// Copies of some rows.
+pub struct Columns { x_type: XType, x: Vec<u8>, y: Vec<u8> }
+
+pub fn Columns.with_capacity(x_type: XType, rows: u64) -> Columns {
+    let copied = match x_type { .F64 => XType.F64, _ => XType.I64 }
+    Columns { x_type: copied, x: Vec.with_capacity<u8>(rows * 8), y: Vec.with_capacity<u8>(rows * 8) }
+}
+
+pub fn Columns.series(columns: Columns) -> Series {
+    Series { x_type: columns.x_type, x: columns.x, y: columns.y, first: 0, count: columns.y.len() / 8 }
+}
+
+pub fn Columns.push(mut columns: Columns, series: Series, at: u64) {
+    match series.x_type {
+        .Index => columns.x.push_u64_le(series.first + at)
+        _ => columns.x.push_u64_le(std.bytes.load_u64_le(series.x, at * 8))
+    }
+    columns.y.push_u64_le(std.bytes.load_u64_le(series.y, at * 8))
+}
+
+pub fn Columns.gather(series: Series, stretches: [Stretch], rows: u64) -> Columns {
+    let columns = Columns.with_capacity(series.x_type, rows)
+    for stretch in stretches {
+        for at in stretch.first..stretch.last + 1 { columns.push(series, at) }
+    }
+    columns
+}
+
+/// Fails with the first problem. All of x is checked before y.
+pub fn check(series: Series, validity: [u8]) fails { Problem } {
+    if series.count == 0 { return }
+    match series.x_type {
+        .Index => {}
+        .I64 => check_integers(series)?
+        .F64 => check_floats(series)?
+    }
+    if validity.len() == 0 {
+        check_finite(series.y, series.count)?
+    } else {
+        for at in 0..series.count {
+            if validity[at] != 0 && !is_finite(series.y, at) { fail Problem.YNotFinite(at) }
+        }
+    }
+}
+
+/// Fails with the first y that is NaN or infinite. The difference of a number and itself is zero, but
+/// NaN for those.
+fn check_finite(y: [u8], count: u64) fails { Problem } {
+    let zero = std.simd.f64x4.splat(0.0)
+    let at: u64 = 0
+    while at + 8 <= count {
+        let a = std.simd.f64x4.load(y, at * 8)
+        let b = std.simd.f64x4.load(y, at * 8 + 32)
+        if !((a - a == zero) & (b - b == zero)).all() { break }
+        at += 8
+    }
+    for row in at..count {
+        if !is_finite(y, row) { fail Problem.YNotFinite(row) }
+    }
+}
+
+pub fn check_integers(series: Series) fails { Problem } {
+    let first = load_integer(series.x, 0)
+    let previous = first
+    let start: u64 = 1
+    while start + 4 <= series.count {
+        let a = load_integer(series.x, start)
+        let b = load_integer(series.x, start + 1)
+        let c = load_integer(series.x, start + 2)
+        let d = load_integer(series.x, start + 3)
+        if a < previous || b < a || c < b || d < c { break }
+        previous = d
+        start += 4
+    }
+    for at in start..series.count {
+        let x = load_integer(series.x, at)
+        if x < previous { fail Problem.XUnsorted(at) }
+        previous = x
+    }
+    // As unsigned numbers the difference is right even where it does not fit into an i64.
+    if previous.to_u64().wrapping_sub(first.to_u64()) > std.i64.MAX.to_u64() { fail Problem.XTooWide }
+}
+
+pub fn check_floats(series: Series) fails { Problem } {
+    if !is_finite(series.x, 0) { fail Problem.XNotFinite(0) }
+    let previous = series.float(0)
+    for at in 1..series.count {
+        if !is_finite(series.x, at) { fail Problem.XNotFinite(at) }
+        let x = series.float(at)
+        if x < previous { fail Problem.XUnsorted(at) }
+        previous = x
+    }
+}
+
+/// All bits of the exponent are set in NaN and infinity only.
+@inline pub fn is_finite(bytes: [u8], at: u64) -> bool {
+    let exponent: u64 = 0x7FF0_0000_0000_0000
+    std.bytes.load_u64_le(bytes, at * 8) & exponent != exponent
+}

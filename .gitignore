@@ -1,0 +1,12 @@
+/_build/
+/deps/
+/doc/
+/cover/
+/tmp/
+erl_crash.dump
+*.ez
+/.superpowers/
+/downsampler-*.tar
+/precompiled/
+.blood/
+/examples/compare.html

@@ -1,0 +1,5 @@
+namespace downsampler
+
+pub fn every_nth(series: Series, target: u64, mut out: Vec<u64>) {
+    for i in 0..target { out.push(i * series.count / target) }
+}
