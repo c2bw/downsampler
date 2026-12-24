@@ -11,9 +11,18 @@ defmodule Downsampler.Config do
           bucket_by: :x | :count,
           ratio: pos_integer(),
           max_gap: nil | limit(),
+          gap_policy: :adaptive | :strict,
           x_range: nil | {limit(), limit()}
         }
 
   @enforce_keys [:algorithm, :x_type]
-  defstruct [:algorithm, :x_type, bucket_by: :x, ratio: 4, max_gap: nil, x_range: nil]
+  defstruct [
+    :algorithm,
+    :x_type,
+    bucket_by: :x,
+    ratio: 4,
+    max_gap: nil,
+    gap_policy: :adaptive,
+    x_range: nil
+  ]
 end

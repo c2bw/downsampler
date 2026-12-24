@@ -27,7 +27,24 @@ defmodule Downsampler.Reference.Buckets do
 
     if from == to,
       do: [{0, series.count - 1}],
-      else: split(series, 0, 1, k, limit(from, to, k))
+      else: split(series, 0, start(series, k, limit(from, to, k), config), k, limit(from, to, k))
+  end
+
+  # A stretch may begin far inside of the range. This finds its first bucket by bisection, as many
+  # stretches would otherwise walk over the same empty buckets.
+  defp start(series, k, limit, %{x_range: {_, _}, gap_policy: :strict}),
+    do: bisect(Series.x(series, 0), limit, 1, k)
+
+  defp start(_, _, _, _), do: 1
+
+  defp bisect(_, _, low, high) when low == high, do: low
+
+  defp bisect(x, limit, low, high) do
+    middle = div(low + high, 2)
+
+    if limit.(middle) < x,
+      do: bisect(x, limit, middle + 1, high),
+      else: bisect(x, limit, low, middle)
   end
 
   defp split(%{count: count}, first, _, _, _) when first == count, do: []

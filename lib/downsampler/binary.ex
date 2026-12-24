@@ -77,6 +77,23 @@ defmodule Downsampler.Binary do
   @spec segments(binary(), binary(), pos_integer(), keyword()) :: {binary(), binary()}
   def segments(x, y, target, opts), do: select(x, y, target, opts)
 
+  @doc """
+  The least target that `gap_policy: :strict` accepts, see `Downsampler.minimum_target/2`.
+
+  Takes `y` and options, or `x`, `y` and options.
+  """
+  @spec minimum_target(binary(), keyword()) :: pos_integer()
+  def minimum_target(y, opts), do: minimum(input!(y, opts))
+
+  @doc "`minimum_target/2` with x."
+  @spec minimum_target(binary(), binary(), keyword()) :: pos_integer()
+  def minimum_target(x, y, opts), do: minimum(input!(x, y, opts))
+
+  defp minimum({x, x_type, y, validity, opts}) do
+    {config, backend} = Options.build!(4, x_type, Options.strict!(opts))
+    Backend.minimum_target!(backend, x, y, validity, config)
+  end
+
   @doc "Unpacks indices or offsets."
   @spec to_list(binary()) :: [non_neg_integer()]
   def to_list(packed) when is_binary(packed) and rem(byte_size(packed), 8) == 0,
@@ -85,23 +102,29 @@ defmodule Downsampler.Binary do
   def to_list(other),
     do: raise(ArgumentError, "expected packed 64-bit integers, got: #{inspect(other)}")
 
-  defp select(y, target, opts) do
+  defp select(y, target, opts), do: y |> input!(opts) |> run(target)
+  defp select(x, y, target, opts), do: x |> input!(y, opts) |> run(target)
+
+  defp run({x, x_type, y, validity, opts}, target) do
+    {config, backend} = Options.build!(target, x_type, opts)
+    Backend.select!(backend, x, y, validity, target, config)
+  end
+
+  # The checked columns, and the options that are left.
+  defp input!(y, opts) do
     opts = y_type!(opts)
 
     if Keyword.has_key?(opts, :x_type),
       do: raise(ArgumentError, ":x_type needs a binary with x")
 
     column!("y", y)
-    run(<<>>, :index, y, target, opts)
+    {validity, opts} = Keyword.pop(opts, :validity)
+    {<<>>, :index, y, validity!(validity, rows(y)), opts}
   end
 
-  defp select(x, y, target, opts) do
+  defp input!(x, y, opts) do
     opts = y_type!(opts)
-    {x_type, opts} = Keyword.pop(opts, :x_type, :i64)
-
-    if x_type not in [:i64, :f64],
-      do: raise(ArgumentError, ":x_type must be :i64 or :f64, got: #{inspect(x_type)}")
-
+    {x_type, opts} = x_type!(opts)
     column!("x", x)
     column!("y", y)
 
@@ -110,13 +133,19 @@ defmodule Downsampler.Binary do
             "x and y must have the same length, got: #{byte_size(x)} and #{byte_size(y)} bytes"
     end
 
-    run(x, x_type, y, target, opts)
+    {validity, opts} = Keyword.pop(opts, :validity)
+    {x, x_type, y, validity!(validity, rows(y)), opts}
   end
 
-  defp run(x, x_type, y, target, opts) do
-    {validity, opts} = Keyword.pop(opts, :validity)
-    {config, backend} = Options.build!(target, x_type, opts)
-    Backend.select!(backend, x, y, validity!(validity, div(byte_size(y), 8)), target, config)
+  defp rows(column), do: div(byte_size(column), 8)
+
+  defp x_type!(opts) do
+    {x_type, opts} = Keyword.pop(opts, :x_type, :i64)
+
+    if x_type not in [:i64, :f64],
+      do: raise(ArgumentError, ":x_type must be :i64 or :f64, got: #{inspect(x_type)}")
+
+    {x_type, opts}
   end
 
   defp y_type!(opts) do

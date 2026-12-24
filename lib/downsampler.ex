@@ -238,6 +238,33 @@ defmodule Downsampler do
   def segments(xs, ys, target, opts), do: xs |> pack!(ys) |> select(target, opts) |> split()
 
   @doc """
+  The least target that `gap_policy: :strict` accepts for this data.
+
+  That is what the algorithm needs for each stretch without a gap, and never less than its own
+  minimum. Takes the options of `segments/3`. Reads all rows, but costs less than selecting some.
+
+      iex> cpu = [{0, 10}, {10, 12}, {20, 11}, {500, 40}, {510, 42}]
+      iex> Downsampler.minimum_target(cpu, algorithm: :lttb, max_gap: 60)
+      4
+  """
+  @spec minimum_target(data(), keyword()) :: pos_integer()
+  def minimum_target(data, opts \\ []) do
+    {packed, opts} = pack_rows!(data, opts)
+    minimum(packed, opts)
+  end
+
+  @doc "`minimum_target/2` for two columns."
+  @spec minimum_target([number()], [number() | nil], keyword()) :: pos_integer()
+  def minimum_target(xs, ys, opts), do: xs |> pack!(ys) |> minimum(opts)
+
+  defp minimum(packed, opts) do
+    opts = Options.strict!(opts)
+    # Any target will do here, and 4 is enough for all algorithms.
+    {config, backend} = Options.build!(4, x_type(packed), opts)
+    Backend.minimum_target!(backend, packed.x, packed.y, packed.validity, config)
+  end
+
+  @doc """
   LTTB for a stream, also one without an end.
 
   Takes a bucket size instead of a target, as the number of rows is not known: one row is selected
@@ -312,11 +339,13 @@ defmodule Downsampler do
   defp proper?(list), do: is_list(list) and List.improper?(list) == false
 
   defp select(packed, target, opts) do
-    # Without rows nothing tells the type of x, so options with integers and floats are both right.
-    x_type = if packed.y == <<>>, do: :f64, else: packed.x_type
-    {config, backend} = Options.build!(target, x_type, opts)
+    {config, backend} = Options.build!(target, x_type(packed), opts)
     Backend.select!(backend, packed.x, packed.y, packed.validity, target, config)
   end
+
+  # Without rows nothing tells the type of x, so options with integers and floats are both right.
+  defp x_type(%{y: <<>>}), do: :f64
+  defp x_type(packed), do: packed.x_type
 
   defp split({indices, offsets}) do
     [_ | ends] = Binary.to_list(offsets)

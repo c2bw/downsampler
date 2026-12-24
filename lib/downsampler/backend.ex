@@ -1,7 +1,7 @@
 defmodule Downsampler.Backend do
   @moduledoc false
 
-  alias Downsampler.{Config, Reference}
+  alias Downsampler.{Config, Options, Reference}
 
   @native Downsampler.NativeBuild.decide() == :build
 
@@ -15,27 +15,31 @@ defmodule Downsampler.Backend do
   @spec select!(:auto | :blood | :elixir, binary(), binary(), binary(), pos_integer(), Config.t()) ::
           {binary(), binary()}
   def select!(backend, x, y, validity, target, config) do
-    rows = div(byte_size(y), 8)
-
-    if rows > @most_rows do
-      raise ArgumentError, "at most #{@most_rows} rows are supported, got: #{rows}"
+    case call(backend, x, y, validity, target, config) do
+      {:ok, result} -> result
+      {:error, problem} -> raise ArgumentError, message(problem, target)
     end
+  end
+
+  defp call(backend, x, y, validity, target, config) do
+    rows = div(byte_size(y), 8)
+    rows!(rows)
 
     # More points than rows make no difference, and the native target has 64 bits.
     target = min(target, max(rows, 4))
 
-    result =
-      case module!(backend) do
-        Reference ->
-          isolated(fn -> Reference.select(x, y, validity, target, config) end, rows)
+    case module!(backend) do
+      Reference ->
+        isolated(fn -> Reference.select(x, y, validity, target, config) end, rows)
 
-        native ->
-          native.select(x, y, validity, target, config)
-      end
+      native ->
+        native.select(x, y, validity, target, config)
+    end
+  end
 
-    case result do
-      {:ok, result} -> result
-      {:error, problem} -> raise ArgumentError, message(problem)
+  defp rows!(rows) do
+    if rows > @most_rows do
+      raise ArgumentError, "at most #{@most_rows} rows are supported, got: #{rows}"
     end
   end
 
@@ -80,6 +84,20 @@ defmodule Downsampler.Backend do
     end
   end
 
+  @doc """
+  The least target that strict gaps accept. Selecting with the minimum of the algorithm plans the
+  segments, and fails with the number that is needed.
+  """
+  def minimum_target!(backend, x, y, validity, config) do
+    minimum = Options.minimum(config.algorithm)
+
+    case call(backend, x, y, validity, minimum, config) do
+      {:ok, _} -> minimum
+      {:error, {:target_too_small, needed, _}} -> needed
+      {:error, problem} -> raise ArgumentError, message(problem)
+    end
+  end
+
   @doc "The module that implements a backend."
   def module!(:elixir), do: Reference
 
@@ -95,6 +113,13 @@ defmodule Downsampler.Backend do
               "system or the Blood compiler. See the guide native_backend, or use backend: :auto"
     end
   end
+
+  defp message({:target_too_small, needed, segments}, target) do
+    "target of #{target} points is insufficient to preserve #{segments} segments in strict mode; " <>
+      "minimum required target is #{needed}"
+  end
+
+  defp message(problem, _), do: message(problem)
 
   defp message({:x_unsorted, row}),
     do: "x must not decrease, but it does at row #{row}. Sort the data first"

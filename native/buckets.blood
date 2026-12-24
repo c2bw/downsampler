@@ -27,7 +27,25 @@ pub fn Buckets.new(series: Series, buckets: u64, config: Config) -> Buckets {
             }
         }
     }
-    Buckets { limits, count: series.count, buckets, bucket: 0, at: 0 }
+    let found = Buckets { limits, count: series.count, buckets, bucket: 0, at: 0 }
+    if config.x_range is .Some(_) && !config.gap_policy.is_adaptive() { found.skip_empty(series) }
+    found
+}
+
+/// A stretch may begin far inside of the range. This finds its first bucket by bisection, as many
+/// stretches would otherwise walk over the same empty buckets.
+fn Buckets.skip_empty(mut buckets: Buckets, series: Series) {
+    let low: u64 = 1
+    let high = buckets.buckets
+    while low < high {
+        let middle = (low + high) / 2
+        let is_below = match buckets.limit(middle) {
+            .Some(limit) => series.is_beyond(limit, 0)
+            .None => false
+        }
+        if is_below { low = middle + 1 } else { high = middle }
+    }
+    buckets.bucket = low - 1
 }
 
 fn integer_limits(from: i64, to: i64, buckets: u64) -> Limits {
@@ -53,20 +71,29 @@ pub fn Buckets.next(mut buckets: Buckets, series: Series) -> Option<Stretch> {
     .None
 }
 
-/// The position after bucket number `bucket`, counted from 1. Exact for integers: the numbers of
-/// buckets are below 2^31, so `rest * i` fits. The form for floats cannot overflow.
+/// The position after bucket number `bucket`, counted from 1.
 fn Buckets.end(buckets: Buckets, series: Series) -> u64 {
-    let i = buckets.bucket
+    match buckets.limit(buckets.bucket) {
+        .Some(limit) => series.first_beyond(limit, buckets.at)
+        .None => match buckets.limits {
+            .Position => buckets.bucket * (buckets.count - 1) / buckets.buckets + 1
+            _ => buckets.count
+        }
+    }
+}
+
+/// The largest x of bucket number `i`, for buckets of equal width. Exact for integers: the numbers
+/// of buckets are below 2^31, so `rest * i` fits. The form for floats cannot overflow.
+fn Buckets.limit(buckets: Buckets, i: u64) -> Option<Limit> {
     match buckets.limits {
-        .One => buckets.count
-        .Position => i * (buckets.count - 1) / buckets.buckets + 1
+        .One | .Position => .None
         .Integer { from, width, rest } => {
             let k = i.to_i64()
-            series.first_beyond(Limit.I64(from + width * k + rest * k / buckets.buckets.to_i64()), buckets.at)
+            .Some(Limit.I64(from + width * k + rest * k / buckets.buckets.to_i64()))
         }
         .Float { from, to } => {
             let t = i.to_f64() / buckets.buckets.to_f64()
-            series.first_beyond(Limit.F64(from * (1.0 - t) + to * t), buckets.at)
+            .Some(Limit.F64(from * (1.0 - t) + to * t))
         }
     }
 }

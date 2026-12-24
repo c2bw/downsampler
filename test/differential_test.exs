@@ -13,14 +13,17 @@ if Downsampler.native_available?() do
 
       @tag timeout: 60_000
       property "#{algorithm}: the same rows" do
-        check all call <- Downsampler.Data.call(@algorithm),
+        check all call <- Downsampler.Data.call(@algorithm, [:adaptive, :strict]),
                   max_runs: Downsampler.Data.runs(2_000) do
-          assert both(call, call.x, call.y) |> elem(0) == :ok
+          case both(call, call.x, call.y) do
+            {:ok, _} -> :ok
+            {:error, {:target_too_small, _, _}} -> assert call.config.gap_policy == :strict
+          end
         end
       end
 
       property "#{algorithm}: the same errors" do
-        check all call <- Downsampler.Data.call(@algorithm),
+        check all call <- Downsampler.Data.call(@algorithm, [:adaptive, :strict]),
                   call.ys != [],
                   row <- integer(0..(length(call.ys) - 1)),
                   bad <- member_of(@bad ++ [<<-(2 ** 63)::little-signed-64>>, <<-1::64>>]),

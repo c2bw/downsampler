@@ -18,14 +18,16 @@ defmodule Downsampler.Data do
   def runs(count), do: count * String.to_integer(System.get_env("DOWNSAMPLER_RUNS", "1"))
 
   @doc "Everything that a backend is called with, for one algorithm."
-  def call(algorithm) do
+  def call(algorithm, policies \\ [:adaptive]) do
     gen all rows <- frequency([{1, integer(0..5)}, {4, integer(6..60)}, {2, integer(61..400)}]),
             {x_type, xs} <- x(rows),
             ys <- y(rows),
             validity <- validity(rows),
             target <- target(rows, Downsampler.Options.minimum(algorithm)),
+            policy <- member_of(policies),
             opts <- opts(algorithm, x_type, xs) do
-      {config, _} = Downsampler.Options.build!(target, x_type, [{:algorithm, algorithm} | opts])
+      opts = [algorithm: algorithm, gap_policy: policy] ++ opts
+      {config, _} = Downsampler.Options.build!(target, x_type, opts)
 
       %{
         x: pack_x(x_type, xs),

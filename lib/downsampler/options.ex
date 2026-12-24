@@ -41,6 +41,19 @@ defmodule Downsampler.Options do
     {config, backend}
   end
 
+  @doc "The options of `minimum_target`, whose answer is about strict gaps only."
+  def strict!(opts) do
+    if not Keyword.keyword?(opts) do
+      raise ArgumentError, "options must be a keyword list, got: #{inspect(opts)}"
+    end
+
+    if Keyword.get(opts, :gap_policy, :strict) != :strict do
+      raise ArgumentError, "minimum_target takes no :gap_policy other than :strict"
+    end
+
+    Keyword.put(opts, :gap_policy, :strict)
+  end
+
   @doc "Takes the functions `:x` and `:y` out of the options."
   @spec functions!(term()) :: {function() | nil, function() | nil, term()}
   def functions!(opts) do
@@ -113,6 +126,11 @@ defmodule Downsampler.Options do
   defp put!(config, :bucket_by, value) do
     one_of!(:bucket_by, value, [:x, :count])
     %{config | bucket_by: value}
+  end
+
+  defp put!(config, :gap_policy, value) do
+    one_of!(:gap_policy, value, [:adaptive, :strict])
+    %{config | gap_policy: value}
   end
 
   defp put!(config, :preselection_ratio, value) do

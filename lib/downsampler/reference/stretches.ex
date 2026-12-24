@@ -55,7 +55,7 @@ defmodule Downsampler.Reference.Stretches do
   same length are bridged together. Returns lists of stretches.
   """
   def bridge(stretches, series, target, minimum) do
-    needs = stretches |> Enum.map(&need(rows(&1), minimum)) |> Enum.sum()
+    needs = needed(stretches, minimum)
     without_gaps = stretches |> Enum.map(&rows/1) |> Enum.sum() |> need(minimum)
     limit = min(target, without_gaps + div(target, 2))
 
@@ -164,6 +164,10 @@ defmodule Downsampler.Reference.Stretches do
     {group, rows} = Enum.split_while(rows, &(&1 <= last))
     [group | group(rows, rest)]
   end
+
+  @doc "The least target that is enough for all stretches without a bridge."
+  def needed(stretches, minimum),
+    do: stretches |> Enum.map(&need(rows(&1), minimum)) |> Enum.sum()
 
   def need(rows, minimum), do: min(rows, minimum)
   def rows({first, last}), do: last - first + 1

@@ -12,6 +12,7 @@ defmodule Downsampler.OptionsTest do
                   bucket_by: :x,
                   ratio: 4,
                   max_gap: nil,
+                  gap_policy: :adaptive,
                   x_range: nil
                 }, :auto}
     end

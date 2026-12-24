@@ -4,6 +4,10 @@ namespace downsampler
 
 pub enum Algorithm { Lttb, Minmax, MinmaxLttb, M4, EveryNth }
 
+/// `Strict` never bridges a gap, and fails if the target is too small for that.
+@derive(Copy)
+pub enum GapPolicy { Adaptive, Strict }
+
 /// With `Index`, the x column is empty and the x of a row is its index.
 @derive(Copy)
 pub enum XType { Index, I64, F64 }
@@ -20,6 +24,7 @@ pub struct Config {
     bucket_by: BucketBy
     ratio: u64
     max_gap: Option<Limit>
+    gap_policy: GapPolicy
     x_range: Option<(Limit, Limit)>
 }
 
@@ -29,6 +34,8 @@ pub enum Problem {
     XNotFinite(u64)
     YNotFinite(u64)
     XTooWide
+    /// The least target that is enough, and the number of segments.
+    TargetTooSmall(u64, u64)
 }
 
 /// Selects rows. Returns their indices and the offsets of the segments, both as packed u64.
@@ -43,12 +50,27 @@ pub fn select(x: [u8], y: [u8], validity: [u8], target: u64, config: Config) -> 
     match config.x_range {
         .Some(range) => {
             let inside = stretches_inside(stretches, series, range.0, range.1)
+            enough(inside, target, config)?
             select_range(series, inside, target, config, mut out)
         }
-        .None => select_stretches(series, stretches, target, config, mut out)
+        .None => {
+            enough(stretches, target, config)?
+            select_stretches(series, stretches, target, config, mut out)
+        }
     }
     let Output { indices, offsets } = move out
     (indices, offsets)
+}
+
+/// Strict gaps are never bridged, so the target has to be enough for all stretches.
+pub fn enough(stretches: Vec<Stretch>, target: u64, config: Config) fails { Problem } {
+    if config.gap_policy.is_adaptive() { return }
+    let needed = needed(stretches, config.algorithm.minimum())
+    if needed > target { fail Problem.TargetTooSmall(needed, stretches.len()) }
+}
+
+pub fn GapPolicy.is_adaptive(policy: GapPolicy) -> bool {
+    match policy { .Adaptive => true, .Strict => false }
 }
 
 pub struct Output { indices: Vec<u8>, offsets: Vec<u8> }
@@ -77,7 +99,10 @@ pub fn select_stretches(series: Series, stretches: Vec<Stretch>, target: u64, co
         return
     }
     let minimum = config.algorithm.minimum()
-    let groups = bridge(stretches, series, target, minimum)
+    let groups = match config.gap_policy {
+        .Adaptive => bridge(stretches, series, target, minimum)
+        .Strict => separate(stretches)
+    }
     let points = share(groups, minimum, target)
     let positions: Vec<u64> = []
     for i in 0..groups.len() {
@@ -97,6 +122,7 @@ pub fn select_range(series: Series, stretches: Vec<Stretch>, target: u64, config
         }
         return
     }
+    if !config.gap_policy.is_adaptive() { select_cut(series, stretches, target, config, mut out); return }
     let chosen = Output.new()
     let positions: Vec<u64> = []
     select_group(series, stretches, rows, target, config, mut positions, mut chosen)
@@ -113,6 +139,22 @@ pub fn select_range(series: Series, stretches: Vec<Stretch>, target: u64, config
         is_open = true
     }
     if is_open { out.close() }
+}
+
+/// The buckets lie over the range, and a gap cuts the one that it is in. Each cut makes one part
+/// more, so there is one bucket less for each.
+pub fn select_cut(series: Series, stretches: Vec<Stretch>, target: u64, config: Config, mut out: Output) {
+    let size = config.algorithm.minimum()
+    let cuts = stretches.len() - 1
+    let most = target / size
+    let buckets = if most > cuts + 1 { most - cuts } else { 1 }
+    let positions: Vec<u64> = []
+    for stretch in stretches {
+        positions.clear()
+        run(series.slice(stretch.first, stretch.rows()), buckets * size, config, mut positions)
+        for position in positions { out.push(stretch.first + position) }
+        out.close()
+    }
 }
 
 /// Selects among the rows of neighbouring stretches as if they had no gaps between them.

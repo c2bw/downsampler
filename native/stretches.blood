@@ -120,12 +120,23 @@ pub fn Series.first_beyond(series: Series, limit: Limit, from: u64) -> u64 {
     }
 }
 
+/// The least target that is enough for all stretches without a bridge.
+pub fn needed(stretches: Vec<Stretch>, minimum: u64) -> u64 {
+    let needs: u64 = 0
+    for stretch in stretches { needs += std.num.min(stretch.rows(), minimum) }
+    needs
+}
+
+/// Each stretch on its own.
+pub fn separate(stretches: Vec<Stretch>) -> Vec<Group> {
+    Vec.from_fn<Group>(stretches.len()) { i => Group { from: i, to: i + 1, rows: stretches[i].rows() } }
+}
+
 /// Bridges the shortest gaps until the others cost at most half of the target: that many points more
 /// than one stretch without gaps would need. The rest is then left for long stretches. Gaps of the
 /// same length are bridged together.
 pub fn bridge(stretches: Vec<Stretch>, series: Series, target: u64, minimum: u64) -> Vec<Group> {
-    let needs: u64 = 0
-    for stretch in stretches { needs += std.num.min(stretch.rows(), minimum) }
+    let needs = needed(stretches, minimum)
     let without_gaps = std.num.min(count_rows(stretches), minimum)
     let limit = std.num.min(target, without_gaps + target / 2)
     let longest = if needs > limit { longest_bridged(stretches, series, needs, limit, minimum) } else { Option<u64>.None }
