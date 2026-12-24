@@ -6,9 +6,35 @@ defmodule Bench.Datasets do
   def names, do: @names
 
   @doc "Packed x in milliseconds and packed y."
-  def packed(name, rows) do
-    state = :rand.seed_s(:exsss, 42)
+  def packed(name, rows, seed \\ 42) do
+    state = :rand.seed_s(:exsss, seed)
     build(name, 0, rows, 1_700_000_000_000, 0.0, state, <<>>, <<>>)
+  end
+
+  @doc "Packed x, and some packed columns that all differ."
+  def columns(rows, count) do
+    names = [:cpu, :memory, :network, :walk, :sine, :spikes]
+
+    ys =
+      0..(count - 1)
+      |> Task.async_stream(
+        fn i -> names |> Enum.at(rem(i, 6)) |> packed(rows, 42 + div(i, 6)) |> elem(1) end,
+        max_concurrency: 8,
+        timeout: :infinity
+      )
+      |> Enum.map(&elem(&1, 1))
+
+    {times(rows), ys}
+  end
+
+  defp times(rows),
+    do: for(i <- 0..(rows - 1)//1, into: <<>>, do: <<1_700_000_000_000 + i * 5000::little-64>>)
+
+  @doc "A mask with outages: `length` missing rows in every `every`."
+  def outages(rows, every, length) do
+    for i <- 0..(rows - 1)//1,
+        into: <<>>,
+        do: <<if(rem(i, every) >= every - length, do: 0, else: 1)>>
   end
 
   @doc "The same as points."
@@ -86,9 +112,34 @@ defmodule Bench.Machine do
          else: (_ -> nil)
   end
 
+  @doc "Bytes that the VM needs on top while `fun` runs, at the peak, or nil. Linux only."
+  def peak(fun) do
+    :erlang.garbage_collect()
+
+    with :ok <- File.write("/proc/self/clear_refs", "5"),
+         before when before != nil <- resident() do
+      fun.()
+      [_, kb] = Regex.run(~r/VmHWM:\s+(\d+)/, File.read!("/proc/self/status"))
+      max(0, String.to_integer(kb) * 1024 - before)
+    else
+      _ -> nil
+    end
+  end
+
   @doc "The least time of some calls in microseconds: the one that other programs disturbed least."
   def fastest(calls, fun),
     do: 1..calls |> Enum.map(fn _ -> fun |> :timer.tc() |> elem(0) end) |> Enum.min()
+
+  @doc "Medians in milliseconds of `{name, fun}`, which take turns, after a round to warm up."
+  def compare(contenders, calls) do
+    times =
+      for round <- 0..calls, {name, fun} <- contenders, do: {name, round, elem(:timer.tc(fun), 0)}
+
+    for {name, _} <- contenders do
+      sorted = Enum.sort(for {^name, round, time} <- times, round > 0, do: time)
+      {name, Float.round(Enum.at(sorted, div(calls, 2)) / 1000, 2)}
+    end
+  end
 
   @doc "The median time of some calls in microseconds, after a warmup."
   def median(calls, fun) do

@@ -55,6 +55,45 @@ many short gaps does not take the points of the others. Beyond that the shortest
 and all gaps of the same length together. A bridged gap no longer splits `segments/3`, so a chart
 draws a line across it. With a higher target, more gaps are kept.
 
+### Strict gaps
+
+`gap_policy: :strict` bridges no gap and drops no stretch, not even one of a single row:
+
+```elixir
+iex> cpu = for i <- 0..5, j <- 0..2, do: {i * 100 + j, rem(i + j * j, 5)}
+iex> Downsampler.segments(cpu, 8, max_gap: 9, algorithm: :lttb) |> length()
+1
+iex> Downsampler.segments(cpu, 12, max_gap: 9, algorithm: :lttb, gap_policy: :strict) |> length()
+6
+```
+
+The target is still a limit. If it is too small for all stretches the call raises, with the target that
+is needed:
+
+```elixir
+iex> cpu = for i <- 0..5, j <- 0..2, do: {i * 100 + j, rem(i + j * j, 5)}
+iex> Downsampler.segments(cpu, 8, max_gap: 9, algorithm: :lttb, gap_policy: :strict)
+** (ArgumentError) target of 8 points is insufficient to preserve 6 segments in strict mode; minimum required target is 12
+```
+
+Each stretch needs the smallest target of the algorithm, or all of its rows if it has fewer.
+`minimum_target/2` returns the sum without selecting anything:
+
+```elixir
+iex> cpu = for i <- 0..5, j <- 0..2, do: {i * 100 + j, rem(i + j * j, 5)}
+iex> Downsampler.minimum_target(cpu, max_gap: 9, algorithm: :lttb)
+12
+```
+
+| | `:adaptive` | `:strict` |
+| --- | --- | --- |
+| Many short gaps | the shortest are bridged | all are kept |
+| Target too small for the gaps | bridges more | raises |
+| Use it for | charts of any data | outages that must be seen, such as in reports of availability |
+
+Use `segments/3` with strict gaps. The lists of `lttb/3` or `indices/3` have the right rows, but do not
+show where a gap is.
+
 ## A chart with a fixed axis
 
 `minmax/3` and `m4/3` take `:x_range`, which lays their buckets over the axis of the chart and not
@@ -79,6 +118,12 @@ iex> readings |> Downsampler.stream(50, x: & &1.at, y: & &1.load) |> Enum.take(3
 It holds about two buckets in memory. A row is returned once the bucket after it is full, so with
 large buckets a live chart lags behind. For data that is in a list already, `lttb/3` is
 faster with the native backend.
+
+A stream never bridges a gap, as it has no target to keep. It takes no `:gap_policy`.
+
+## Several signals at once
+
+To select the same rows for several columns, see [several columns](multivariate.md).
 
 ## Errors
 

@@ -11,7 +11,8 @@ iex> Downsampler.lttb(points, 3)
 
 - LTTB, MinMax, MinMaxLTTB, M4 and EveryNth
 - Lists of points, maps, plain values or your own rows, two columns, packed binaries, and streams
-- Gaps and missing values are kept as gaps
+- Gaps and missing values are kept as gaps, all of them with `gap_policy: :strict`
+- One selection for several signals with the same timestamps
 - Native speed with [Blood](https://blood-lang.org), through
   [Hemoplague](https://hex.pm/packages/hemoplague), or pure Elixir. Both select the same rows
 
@@ -55,6 +56,15 @@ iex> Stream.iterate(0, &(&1 + 1)) |> Downsampler.stream(100) |> Enum.take(3)
 [{0, 0}, {1, 1}, {101, 101}]
 ```
 
+Several signals can share one selection, so that their charts have points at the same times:
+
+```elixir
+iex> cpu = [10, 95, 12, 14, 11, 13, 10]
+iex> memory = [4.0e9, 4.2e9, 4.4e9, 9.0e9, 4.3e9, 4.2e9, 4.1e9]
+iex> Downsampler.multivariate_indices([0, 5, 10, 15, 20, 25, 30], [cpu, memory], 4)
+[0, 1, 3, 6]
+```
+
 ## Which algorithm
 
 | Algorithm | Points | Use it for |
@@ -86,12 +96,14 @@ already, use `Downsampler.Binary`.
 
 - [Getting started](guides/getting_started.md)
 - [Choosing an algorithm](guides/choosing_an_algorithm.md)
+- [Several columns](guides/multivariate.md)
 - [Binary format](guides/binary_format.md)
 - [Precision and limits](guides/precision_and_limits.md)
 - [The native backend](guides/native_backend.md)
 - [Benchmarks](guides/benchmarks.md)
 
-`mix run examples/compare.exs` in a checkout writes a page that shows the algorithms side by side.
+`mix run examples/compare.exs` in a checkout writes a page that shows the algorithms side by side, and
+`examples/dashboard.exs` one about gaps and several signals.
 
 ## Credits
 

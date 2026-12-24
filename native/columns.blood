@@ -129,6 +129,8 @@ pub fn check_integers(series: Series) fails { Problem } {
 }
 
 pub fn check_floats(series: Series) fails { Problem } {
+    if is_sorted_finite(series) { return }
+    // Something is wrong. This finds the first row that is.
     if !is_finite(series.x, 0) { fail Problem.XNotFinite(0) }
     let previous = series.float(0)
     for at in 1..series.count {
@@ -137,6 +139,21 @@ pub fn check_floats(series: Series) fails { Problem } {
         if x < previous { fail Problem.XUnsorted(at) }
         previous = x
     }
+}
+
+/// Comparisons with NaN are false. In a sorted column without NaN, only the ends can be infinite.
+fn is_sorted_finite(series: Series) -> bool {
+    if !is_finite(series.x, 0) || !is_finite(series.x, series.count - 1) { return false }
+    let start: u64 = 1
+    while start + 4 <= series.count {
+        let previous = std.simd.f64x4.load(series.x, (start - 1) * 8)
+        if !(std.simd.f64x4.load(series.x, start * 8) >= previous).all() { return false }
+        start += 4
+    }
+    for at in start..series.count {
+        if !(series.float(at) >= series.float(at - 1)) { return false }
+    }
+    true
 }
 
 /// All bits of the exponent are set in NaN and infinity only.

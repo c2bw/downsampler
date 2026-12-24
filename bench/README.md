@@ -7,6 +7,10 @@ does nothing else.
 | --- | --- |
 | `mix run bench/algorithms.exs` | All algorithms on both backends with Benchee. `--rows`, `--target`, `--data` and `--backend` change the call. |
 | `mix run bench/algorithms.exs --full` | The median for eight series, up to 10,000,000 rows and four targets, as CSV. Takes about a minute. |
+| `mix run bench/gaps.exs` | Adaptive against strict gaps, from none to 10,000. |
+| `mix run bench/multivariate.exs` | One selection for 1 to 32 columns, against LTTB for each. |
+| `mix run bench/gather.exs` | The ways to the values of the selected rows. |
+| `mix run bench/dashboard.exs` | 30 days of four signals to 1,000 points, also with many callers. |
 | `mix run bench/conversion.exs` | What lists cost: packing, selecting, and picking the original terms. |
 | `mix run bench/concurrency.exs` | Many callers at once, and the growth of the resident memory. |
 | `mix run bench/schedulers.exs` | How late other processes wake up while the library works. |

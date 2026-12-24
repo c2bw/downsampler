@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `gap_policy: :strict` keeps every gap and every stretch, and raises if the target is too small for
+  that. `minimum_target/2` returns the target that is needed. `:adaptive` is the default and works as
+  before.
+- `multivariate_indices/4` and `multivariate_segments/4` select one list of rows for several columns, with
+  normalization, weights and a choice of score. Also for packed columns.
+- `Downsampler.Binary.downsample/4` and `multivariate_downsample/4` return the values of the selected rows,
+  and `Downsampler.Binary.gather/3` those at any indices.
+
 ## 0.1.1
 
 Precompiled libraries for Alpine Linux, on x86-64 and arm64.

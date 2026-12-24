@@ -64,18 +64,18 @@ defmodule Downsampler.Backend do
   defp call_module(Reference, function, args, rows),
     do: isolated(fn -> apply(Reference, function, args) end, rows)
 
-  defp call_module(native, function, args, _),
-    do: apply(native, function, native_args(function, args))
+  if @native do
+    # Only a binary that is an argument of its own is read without a copy, so the first columns are.
+    @slots 32
 
-  # Only a binary that is an argument of its own is read without a copy, so the first columns are.
-  @slots 32
+    defp call_module(native, :select_many, [x, ys | rest], _) do
+      {ys, more} = Enum.split(ys, @slots)
+      padding = List.duplicate(<<>>, @slots - length(ys))
+      apply(native, :select_many, [x | ys] ++ padding ++ [more | rest])
+    end
 
-  defp native_args(:select_many, [x, ys | rest]) do
-    {ys, more} = Enum.split(ys, @slots)
-    [x | ys] ++ List.duplicate(<<>>, @slots - length(ys)) ++ [more | rest]
+    defp call_module(native, function, args, _), do: apply(native, function, args)
   end
-
-  defp native_args(_, args), do: args
 
   defp result!({:ok, result}, _), do: result
   defp result!({:error, problem}, target), do: raise(ArgumentError, message(problem, target))

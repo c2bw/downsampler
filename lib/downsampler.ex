@@ -342,6 +342,8 @@ defmodule Downsampler do
   A `nil` as y, or a jump in x beyond `:max_gap`, is a gap. The last row before it and the first
   after it are selected, and the buckets start anew.
 
+  A gap is never bridged, so there is no `:gap_policy`.
+
   Always runs in Elixir. Wrong data raises when the stream gets there.
 
   ## Options

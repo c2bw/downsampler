@@ -7,10 +7,12 @@
 | No rows | an empty result |
 | Target at or above the number of rows | all rows that are not missing |
 | Target below the minimum of the algorithm | raises, however few rows there are |
+| Target below what strict gaps need | raises, with the target that is needed |
 | x decreases | raises. Nothing is sorted for you |
 | Equal x | fine, their order is kept |
 | Columns of different length | raises |
 | `nil` as y, or validity 0 | a missing row: never selected, and a gap |
+| The same in one of several columns | the row is missing for all of them |
 | `nil` as x | raises |
 | NaN or infinity in y | raises, unless the row is missing |
 | NaN or infinity in x | raises, also if the row is missing |
@@ -26,6 +28,8 @@ Everything raises `ArgumentError`.
 - **y are compared as 64-bit floats.** Integers above 2^53 can compare as equal although they are
   not. The returned terms are still your own.
 - **Very large y are fine**, up to the largest float.
+- **Several columns are normalized without rounding their values.** Only the areas are scaled. Another
+  unit for a column selects the same rows, apart from rows whose scores are equal or nearly so.
 
 ```elixir
 iex> Downsampler.lttb([{1.5, 0}, {9_007_199_254_740_993, 1}], 2)

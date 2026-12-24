@@ -53,6 +53,18 @@ defmodule Downsampler.ValidationTest do
         end
       end
 
+      test "a bad x is found at each place of a longer column" do
+        xs = Enum.to_list(1..15)
+
+        for at <- 1..14, bad <- [@nan, @infinity, @negative_infinity] do
+          x = f(List.replace_at(xs, at, bad))
+          assert check(@backend, :f64, x, f(xs)) == {:error, {:x_not_finite, at}}
+
+          assert check(@backend, :f64, f(List.replace_at(xs, at, -5)), f(xs)) ==
+                   {:error, {:x_unsorted, at}}
+        end
+      end
+
       test "the difference of the outer x must fit" do
         x = i([-(2 ** 63), 2 ** 63 - 1])
         assert check(@backend, :i64, x, f([1, 2])) == {:error, :x_too_wide}

@@ -51,7 +51,7 @@ defmodule Downsampler.MixProject do
         ["README.md"] ++
           for(
             guide <-
-              ~w(getting_started choosing_an_algorithm binary_format precision_and_limits native_backend benchmarks),
+              ~w(getting_started choosing_an_algorithm multivariate binary_format precision_and_limits native_backend benchmarks),
             do: "guides/#{guide}.md"
           ) ++ ["CHANGELOG.md", "THIRD_PARTY_NOTICES.md", LICENSE: []],
       groups_for_extras: [Guides: ~r/guides\//]

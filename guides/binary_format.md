@@ -37,6 +37,51 @@ iex> y |> Downsampler.Binary.indices(3, validity: <<1, 0, 1>>) |> Downsampler.Bi
 [0, 2]
 ```
 
+## Values instead of indices
+
+`Downsampler.Binary.downsample/4` returns the x and y of the selected rows, and the offsets:
+
+```elixir
+iex> x = for t <- [0, 10, 20, 500, 510], into: <<>>, do: <<t::little-signed-64>>
+iex> y = for v <- [1.0, 9.0, 2.0, 3.0, 4.0], into: <<>>, do: <<v::float-little-64>>
+iex> {x, y, _offsets} = Downsampler.Binary.downsample(x, y, 3, algorithm: :lttb)
+iex> for <<t::little-signed-64 <- x>>, do: t
+[0, 10, 510]
+iex> for <<v::float-little-64 <- y>>, do: v
+[1.0, 9.0, 4.0]
+```
+
+x keeps its type. Without x, the returned x are the indices of the rows, as unsigned integers.
+
+For other columns, `gather/3` takes the values at packed indices:
+
+```elixir
+iex> hosts = for id <- [7, 7, 8, 8, 9], into: <<>>, do: <<id::little-signed-64>>
+iex> indices = <<4::little-64, 0::little-64>>
+iex> selected = Downsampler.Binary.gather(hosts, indices, type: :i64)
+iex> for <<id::little-signed-64 <- selected>>, do: id
+[9, 7]
+```
+
+It copies 8 bytes for each index and does not look at them, so NaN, -0.0 and integers above 2^53 stay as they
+are. Indices may repeat and be in any order. One beyond the last row raises.
+
+## Several columns
+
+`multivariate_indices/4`, `multivariate_segments/4` and `multivariate_downsample/4` take a list of
+y columns. `:validity` is then a list as well, with a binary or `nil` for each:
+
+```elixir
+iex> f64 = fn values -> for v <- values, into: <<>>, do: <<v::float-little-64>> end
+iex> x = for t <- 0..4, into: <<>>, do: <<t::little-signed-64>>
+iex> columns = [f64.([1.0, 9.0, 2.0, 3.0, 4.0]), f64.([5.0, 5.0, 0.0, 5.0, 6.0])]
+iex> opts = [validity: [nil, <<1, 1, 0, 1, 1>>]]
+iex> x |> Downsampler.Binary.multivariate_indices(columns, 5, opts) |> Downsampler.Binary.to_list()
+[0, 1, 3, 4]
+```
+
+See [several columns](multivariate.md).
+
 ## With Vortex
 
 `Vortex.Array.to_buffer!/2` returns the values and a validity in this format, on little-endian
