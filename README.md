@@ -25,8 +25,8 @@ def deps do
 end
 ```
 
-Requires Elixir 1.17 and Erlang/OTP 27 or later. Without a precompiled library for your system or the
-Blood compiler, the pure Elixir backend is used. See
+Requires Elixir 1.17 and Erlang/OTP 27 or later. The native backend comes precompiled for Linux, Alpine
+included, and for macOS on Apple silicon. Other systems use the pure Elixir backend. See
 [the native backend](guides/native_backend.md).
 
 ## Use

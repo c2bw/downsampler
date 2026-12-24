@@ -23,9 +23,16 @@ Blood is looked for in `config :hemoplague, blood: path`, `HEMOPLAGUE_BLOOD`, `P
 `~/.blood/bin`. Hemoplague needs a certain version of it and a C compiler. `mix hemoplague.doctor`
 checks both.
 
-Precompiled libraries for Linux are built on Ubuntu 22.04, which has glibc 2.35. On a system with an
-older glibc they may not load, and calls then raise. Set `DOWNSAMPLER_NATIVE=0` there, or build with
-Blood. There are none for Alpine Linux, which gets the Elixir backend.
+There are precompiled libraries for:
+
+| System | x86-64 | arm64 |
+| --- | --- | --- |
+| Linux with glibc 2.34 or later, such as Debian 12, Ubuntu 22.04 and RHEL 9 | yes | yes |
+| Alpine Linux | yes | yes |
+| macOS | no | yes |
+
+With an older glibc they do not load, and calls then raise. Set `DOWNSAMPLER_NATIVE=0` there, or build
+with Blood. Blood itself does not run on Alpine Linux and on Macs with an Intel processor.
 
 ## In the BEAM
 

@@ -1,6 +1,9 @@
 defmodule Downsampler.RefusedBloodTest do
   use ExUnit.Case, async: true
 
+  # Needs a system that Blood runs on.
+  @moduletag :compiler
+
   # A project of its own, as this one is already compiled. Its build directory is kept, so that
   # only the first run compiles the dependencies.
   @build Mix.Project.build_path() <> "_refused"

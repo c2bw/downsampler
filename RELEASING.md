@@ -8,4 +8,6 @@
 5. Delete `hemoplague.checksums.json`. The package has it, and Git ignores it. While it is there, local
    builds use the published libraries and not the sources in `native/`.
 
+`gh workflow run release.yml` builds and tests the libraries without a release.
+
 A change to a file in `native/` after step 1 needs new libraries.

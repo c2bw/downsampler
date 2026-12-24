@@ -1,10 +1,11 @@
 # Builds the native libraries for a tag and attaches them to a draft release. The rest is described in
-# RELEASING.md.
+# RELEASING.md. Started by hand, it builds and tests them without a release.
 name: Release
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,6 +51,32 @@ jobs:
       - run: mix deps.get --check-locked
       - run: mix test
       - run: mix hemoplague.precompile --output precompiled
+      # Blood does not run on Alpine, so its library is built here, with the headers and libraries of
+      # an old Alpine.
+      - name: Build for Alpine
+        if: runner.os == 'Linux'
+        run: |
+          cpu=$(uname -m)
+          docker run --name alpine alpine:3.18 apk add --no-cache gcc musl-dev
+          mkdir "$RUNNER_TEMP/alpine"
+          docker export alpine | tar x -C "$RUNNER_TEMP/alpine" lib usr/lib usr/include
+          HEMOPLAGUE_TARGET="$cpu-linux-musl" \
+            CC="clang-18 --target=$cpu-alpine-linux-musl --sysroot=$RUNNER_TEMP/alpine" \
+            mix hemoplague.precompile --output precompiled
+      - name: Test on Alpine
+        if: runner.os == 'Linux'
+        run: |
+          mix hemoplague.precompile --checksums precompiled
+          docker run --rm -v "$PWD:/source:ro" -e DOWNSAMPLER_NATIVE=1 \
+            -e HEMOPLAGUE_CACHE=/source/precompiled elixir:1.17-otp-27-alpine sh -ec '
+              cp -r /source /downsampler
+              cd /downsampler
+              rm -rf _build deps
+              mix local.hex --force
+              mix local.rebar --force
+              mix deps.get --check-locked
+              mix test --exclude compiler
+            '
       - uses: actions/upload-artifact@v7
         with:
           name: precompiled-${{ matrix.os }}
@@ -58,6 +85,7 @@ jobs:
 
   release:
     needs: build
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
