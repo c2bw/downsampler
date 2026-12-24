@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - `gap_policy: :strict` keeps every gap and every stretch, and raises if the target is too small for
   that. `minimum_target/2` returns the target that is needed. `:adaptive` is the default and works as

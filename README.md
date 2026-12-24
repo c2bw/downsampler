@@ -21,7 +21,7 @@ iex> Downsampler.lttb(points, 3)
 ```elixir
 def deps do
   [
-    {:downsampler, "~> 0.1.0"}
+    {:downsampler, "~> 0.2.0"}
   ]
 end
 ```
