@@ -45,4 +45,5 @@ with Blood. Blood itself does not run on Alpine Linux and on Macs with an Intel 
   selection for several columns has 32 arguments for them, and copies the columns after those.
 - The Elixir backend selects from 10,000 rows on in a short-lived process of its own. This keeps the
   list of the caller out of its garbage collections.
-- A native call cannot be interrupted. 10,000,000 rows take 20 to 80 ms.
+- A native call cannot be interrupted. 10,000,000 rows take 20 to 80 ms, and four columns of
+  them 230 ms.

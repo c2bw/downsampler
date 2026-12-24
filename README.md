@@ -83,11 +83,13 @@ Milliseconds for one call with packed input and a target of 1,000, on a Xeon Gol
 
 | Algorithm | 100,000 rows, Blood | Elixir | 1,000,000 rows, Blood | Elixir |
 | --- | --- | --- | --- | --- |
-| EveryNth | 0.17 | 3.0 | 2.0 | 31 |
-| MinMax | 0.36 | 9.5 | 3.6 | 107 |
-| M4 | 0.65 | 9.8 | 3.1 | 99 |
-| MinMaxLTTB | 0.65 | 15 | 4.2 | 132 |
-| LTTB | 0.92 | 25 | 7.7 | 252 |
+| EveryNth | 0.18 | 4.3 | 2.6 | 35 |
+| MinMax | 0.42 | 13 | 4.1 | 112 |
+| M4 | 0.45 | 11 | 2.9 | 112 |
+| MinMaxLTTB | 0.73 | 16 | 5.0 | 117 |
+| LTTB | 0.99 | 45 | 9.3 | 298 |
+
+One selection for 8 columns of 1,000,000 rows takes 40 ms with Blood.
 
 Lists have to be converted first, which takes longer than the selection. If your numbers are packed
 already, use `Downsampler.Binary`.

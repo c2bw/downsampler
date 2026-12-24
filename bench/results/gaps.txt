@@ -1,0 +1,32 @@
+Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz, 24 schedulers
+Elixir 1.20.2, Erlang/OTP 29, downsampler 3f026f3
+Native backend: true
+
+cpu, 1000000 rows, median in ms
+
+outages,algorithm,backend,target,needed,adaptive,strict,segments_adaptive,segments_strict
+none,minmax_lttb,blood,1000,2,3.66,3.65,1,1
+none,lttb,blood,1000,2,7.36,7.34,1,1
+none,m4,blood,1000,4,2.87,2.84,1,1
+none,lttb,elixir,1000,2,224.19,229.22,1,1
+sparse,minmax_lttb,blood,1000,10,6.45,6.44,5,5
+sparse,lttb,blood,1000,10,9.89,9.93,5,5
+sparse,m4,blood,1000,20,5.64,5.55,5,5
+sparse,lttb,elixir,1000,10,274.35,279.3,5,5
+frequent,minmax_lttb,blood,1000,400,6.91,7.06,200,200
+frequent,lttb,blood,1000,400,10.25,10.17,200,200
+frequent,m4,blood,1000,800,29.25,5.65,1,200
+frequent,m4,blood,1600,800,5.71,5.71,200,200
+frequent,lttb,elixir,1000,400,234.3,257.44,200,200
+thousands,minmax_lttb,blood,1000,20000,29.75,4.64,1,refused
+thousands,minmax_lttb,blood,20000,20000,35.98,12.27,1,10000
+thousands,minmax_lttb,blood,40000,20000,16.0,16.0,10000,10000
+thousands,lttb,blood,1000,20000,31.74,4.59,1,refused
+thousands,lttb,blood,20000,20000,34.02,5.87,1,10000
+thousands,lttb,blood,40000,20000,12.78,12.63,10000,10000
+thousands,m4,blood,1000,40000,31.99,4.91,1,refused
+thousands,m4,blood,40000,40000,30.77,9.08,1,10000
+thousands,m4,blood,80000,40000,9.98,10.11,10000,10000
+thousands,lttb,elixir,1000,20000,1434.42,58.39,1,refused
+thousands,lttb,elixir,20000,20000,1606.56,89.88,1,10000
+thousands,lttb,elixir,40000,20000,518.41,576.01,10000,10000

@@ -1,18 +1,18 @@
 Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz, 24 schedulers
-Elixir 1.20.2, Erlang/OTP 29, downsampler fd17033
+Elixir 1.20.2, Erlang/OTP 29, downsampler 3f026f3
 Native backend: true
 
 cpu, 1000000 rows, target 1000, median in us
 
-minmax_lttb, pack points: 147302
-minmax_lttb, pack columns: 188294
-minmax_lttb, select: 5594
-minmax_lttb, pick points: 22910
-minmax_lttb, all, from points: 220279
-minmax_lttb, all, from columns: 304701
-lttb, pack points: 122077
-lttb, pack columns: 202456
-lttb, select: 8792
-lttb, pick points: 22088
-lttb, all, from points: 288429
-lttb, all, from columns: 253500
+minmax_lttb, pack points: 108924
+minmax_lttb, pack columns: 139553
+minmax_lttb, select: 3688
+minmax_lttb, pick points: 18263
+minmax_lttb, all, from points: 180821
+minmax_lttb, all, from columns: 206503
+lttb, pack points: 100836
+lttb, pack columns: 137271
+lttb, select: 7882
+lttb, pick points: 12134
+lttb, all, from points: 216316
+lttb, all, from columns: 190394

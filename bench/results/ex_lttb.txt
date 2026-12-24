@@ -1,39 +1,39 @@
 Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz, 24 schedulers
-Elixir 1.20.2, Erlang/OTP 29, downsampler fd17033
+Elixir 1.20.2, Erlang/OTP 29, downsampler 3f026f3
 Native backend: true
 
 cpu, target 1000, median in ms
 
 10000 rows, 41 calls each
-  ex_lttb, maps: 7.56 (6.18 to 15.55)
-  ex_lttb, tuples: 6.97 (5.55 to 14.21)
-  downsampler Blood, maps: 1.48 (1.28 to 2.8)
-  downsampler Elixir, maps: 6.59 (5.3 to 9.71)
-  downsampler Blood, tuples: 1.24 (1.01 to 1.87)
-  downsampler Elixir, tuples: 4.48 (3.59 to 7.11)
-  ex_lttb stream, maps: 8.16 (6.59 to 11.96)
-  downsampler stream, maps: 4.4 (3.54 to 8.45)
-  downsampler Blood, packed: 0.33 (0.24 to 0.52)
+  ex_lttb, maps: 7.05 (6.25 to 12.48)
+  ex_lttb, tuples: 6.62 (5.82 to 12.94)
+  downsampler Blood, maps: 1.48 (1.29 to 3.47)
+  downsampler Elixir, maps: 6.35 (5.79 to 10.61)
+  downsampler Blood, tuples: 1.24 (1.06 to 2.21)
+  downsampler Elixir, tuples: 4.51 (3.8 to 8.29)
+  ex_lttb stream, maps: 7.53 (6.63 to 13.85)
+  downsampler stream, maps: 4.07 (3.49 to 6.31)
+  downsampler Blood, packed: 0.33 (0.22 to 0.67)
 100000 rows, 15 calls each
-  ex_lttb, maps: 96.46 (79.9 to 132.63)
-  ex_lttb, tuples: 93.41 (75.32 to 126.92)
-  downsampler Blood, maps: 36.06 (30.49 to 46.96)
-  downsampler Elixir, maps: 58.09 (48.29 to 87.21)
-  downsampler Blood, tuples: 25.7 (20.48 to 39.08)
-  downsampler Elixir, tuples: 58.55 (46.07 to 80.67)
-  ex_lttb stream, maps: 83.03 (66.87 to 133.98)
-  downsampler stream, maps: 56.34 (44.12 to 63.58)
-  downsampler Blood, packed: 1.25 (1.17 to 2.59)
+  ex_lttb, maps: 112.48 (65.86 to 127.64)
+  ex_lttb, tuples: 92.51 (64.37 to 109.36)
+  downsampler Blood, maps: 39.99 (27.41 to 48.05)
+  downsampler Elixir, maps: 56.2 (40.86 to 76.57)
+  downsampler Blood, tuples: 26.25 (16.97 to 34.16)
+  downsampler Elixir, tuples: 52.8 (41.46 to 95.11)
+  ex_lttb stream, maps: 97.4 (62.21 to 112.64)
+  downsampler stream, maps: 55.08 (42.49 to 73.97)
+  downsampler Blood, packed: 1.36 (0.99 to 4.57)
 1000000 rows, 5 calls each
-  ex_lttb, maps: 1358.12 (1321.78 to 1433.65)
-  ex_lttb, tuples: 928.15 (875.37 to 1082.89)
-  downsampler Blood, maps: 424.07 (383.36 to 541.06)
-  downsampler Elixir, maps: 672.98 (574.48 to 744.42)
-  downsampler Blood, tuples: 358.46 (304.16 to 414.01)
-  downsampler Elixir, tuples: 589.39 (539.19 to 599.55)
-  ex_lttb stream, maps: 815.29 (676.55 to 941.76)
-  downsampler stream, maps: 473.79 (371.02 to 499.27)
-  downsampler Blood, packed: 9.19 (8.13 to 9.84)
+  ex_lttb, maps: 1210.93 (974.28 to 1400.16)
+  ex_lttb, tuples: 810.59 (677.31 to 868.86)
+  downsampler Blood, maps: 364.08 (320.45 to 395.33)
+  downsampler Elixir, maps: 601.79 (503.01 to 679.29)
+  downsampler Blood, tuples: 289.98 (256.74 to 316.44)
+  downsampler Elixir, tuples: 512.41 (472.08 to 569.05)
+  ex_lttb stream, maps: 850.99 (703.84 to 1083.11)
+  downsampler stream, maps: 456.27 (357.32 to 595.65)
+  downsampler Blood, packed: 9.54 (7.87 to 10.84)
 
 The same points selected, of 1000 from 100000 rows
   cpu: 925, ex_lttb returned 1000, downsampler 1000

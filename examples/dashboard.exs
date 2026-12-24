@@ -45,15 +45,15 @@ unpack = fn {indices, offsets} ->
   %{rows: Binary.to_list(indices), offsets: Binary.to_list(offsets)}
 end
 
-# 60 short outages, and one long one.
+# 24 short outages, and one long one.
 outage = fn row ->
-  rem(row, div(rows, 60)) < 12 or (row > at.(0.7) and row < at.(0.76))
+  rem(row, div(rows, 24)) < div(rows, 100) or (row > at.(0.7) and row < at.(0.76))
 end
 
 validity = for row <- 0..(rows - 1), into: <<>>, do: <<if(outage.(row), do: 0, else: 1)>>
 
 gaps =
-  for target <- [100, 200, 400], policy <- [:adaptive, :strict] do
+  for target <- [40, 60, 200], policy <- [:adaptive, :strict] do
     opts = [algorithm: :lttb, validity: validity, gap_policy: policy]
 
     result =
@@ -69,7 +69,7 @@ gaps =
 ways = [
   {"shared", "One selection, normalized", []},
   {"none", "One selection, not normalized", [normalize: :none]},
-  {"weights", "One selection, CPU with a tenth of the weight", [weights: [0.1, 1, 1]]}
+  {"weights", "One selection, CPU with a hundredth of the weight", [weights: [0.01, 1, 1]]}
 ]
 
 shared =

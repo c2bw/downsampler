@@ -84,7 +84,7 @@ for (const s of data.signals) {
 const all = { rows: x, offsets: [0, x.length], isAll: true }
 const present = { rows: data.present, offsets: data.whole }
 const rowOf = (points, i) => points.isAll ? i : points.rows[i]
-const state = { gap: 200, target: 60, way: "shared" }
+const state = { gap: 60, target: 60, way: "shared" }
 
 function radios(parent, values, chosen, change) {
   for (const value of values) {
@@ -94,7 +94,7 @@ function radios(parent, values, chosen, change) {
     byId(parent).append(label)
   }
 }
-radios("gap-targets", [100, 200, 400], state.gap, v => state.gap = v)
+radios("gap-targets", [40, 60, 200], state.gap, v => state.gap = v)
 radios("targets", [30, 60, 200], state.target, v => state.target = v)
 for (const s of data.selections.filter(s => s.target === 30)) byId("way").append(Object.assign(el("option", s.label), { value: s.id }))
 byId("way").onchange = e => { state.way = e.target.value; render() }

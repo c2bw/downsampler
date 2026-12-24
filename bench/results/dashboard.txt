@@ -1,0 +1,17 @@
+Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz, 24 schedulers
+Elixir 1.20.2, Erlang/OTP 29, downsampler 3f026f3
+Native backend: true
+
+518400 rows, 4 columns, strict gaps
+1000 rows selected in 5 segments
+20.7 MB in, 40.0 KB out
+
+one selection for all: 23.54 ms
+minmax_lttb for each: 25.13 ms
+memory on top at the peak: 0.0 MB
+
+0 callers: 0 calls/s, -29.4 MB more resident, others wake up late by 999 us at the median, 1045 at 99 percent
+1 callers: 41 calls/s, -36.4 MB more resident, others wake up late by 999 us at the median, 1120 at 99 percent
+6 callers: 221 calls/s, 13.8 MB more resident, others wake up late by 999 us at the median, 1427 at 99 percent
+24 callers: 454 calls/s, 30.9 MB more resident, others wake up late by 1050 us at the median, 5386 at 99 percent
+48 callers: 434 calls/s, 3.7 MB more resident, others wake up late by 1099 us at the median, 7932 at 99 percent

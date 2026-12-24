@@ -1,10 +1,10 @@
 Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz, 24 schedulers
-Elixir 1.20.2, Erlang/OTP 29, downsampler fd17033
+Elixir 1.20.2, Erlang/OTP 29, downsampler 3f026f3
 Native backend: true
 
 minmax_lttb, cpu, 1000000 rows, target 1000, 3 s each
 
-1 callers: 187 calls/s, 0.19 billion rows/s, 13.2 MB more resident
-6 callers: 992 calls/s, 0.99 billion rows/s, 0.3 MB more resident
-24 callers: 2868 calls/s, 2.87 billion rows/s, -6.2 MB more resident
-48 callers: 3286 calls/s, 3.29 billion rows/s, -7.3 MB more resident
+1 callers: 246 calls/s, 0.25 billion rows/s, 12.3 MB more resident
+6 callers: 1235 calls/s, 1.24 billion rows/s, -9.5 MB more resident
+24 callers: 3445 calls/s, 3.44 billion rows/s, -6.2 MB more resident
+48 callers: 3766 calls/s, 3.77 billion rows/s, 0.7 MB more resident
