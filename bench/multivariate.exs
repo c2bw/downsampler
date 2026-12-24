@@ -64,13 +64,13 @@ if native? do
 end
 
 IO.puts("\nMemory on top at the peak of one call, 1000000 rows, target 1000, in MB\n")
-{x, all} = Datasets.columns(1_000_000, 40)
+{x, all} = Datasets.columns(1_000_000, 64)
 gaps = Datasets.outages(1_000_000, 100, 10)
 
 for {name, ys, opts} <- [
       {"8 columns", Enum.take(all, 8), []},
       {"32 columns", Enum.take(all, 32), []},
-      {"40 columns, of which 8 are copied", all, []},
+      {"64 columns", all, []},
       {"8 columns, one with 10000 outages that are bridged", Enum.take(all, 8),
        [validity: [gaps | List.duplicate(nil, 7)]]}
     ],

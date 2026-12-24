@@ -65,15 +65,6 @@ defmodule Downsampler.Backend do
     do: isolated(fn -> apply(Reference, function, args) end, rows)
 
   if @native do
-    # Only a binary that is an argument of its own is read without a copy, so the first columns are.
-    @slots 32
-
-    defp call_module(native, :select_many, [x, ys | rest], _) do
-      {ys, more} = Enum.split(ys, @slots)
-      padding = List.duplicate(<<>>, @slots - length(ys))
-      apply(native, :select_many, [x | ys] ++ padding ++ [more | rest])
-    end
-
     defp call_module(native, function, args, _), do: apply(native, function, args)
   end
 

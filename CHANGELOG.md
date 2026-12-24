@@ -6,7 +6,8 @@
   that. `minimum_target/2` returns the target that is needed. `:adaptive` is the default and works as
   before.
 - `multivariate_indices/4` and `multivariate_segments/4` select one list of rows for several columns, with
-  normalization, weights and a choice of score. Also for packed columns.
+  normalization, weights and a choice of score. Also for packed columns, of which the native backend
+  copies none.
 - `Downsampler.Binary.downsample/4` and `multivariate_downsample/4` return the values of the selected rows,
   and `Downsampler.Binary.gather/3` those at any indices.
 

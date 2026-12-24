@@ -40,9 +40,8 @@ with Blood. Blood itself does not run on Alpine Linux and on Macs with an Intel 
   are as many of these as processors. More callers wait in line.
 - With as many busy callers as processors, native calls and ordinary schedulers compete for the
   same processors, and other processes become slower. Limit the number of callers if that matters.
-- Input is read where it is and not kept. Results are ordinary binaries.
-- Hemoplague reads a binary without a copy only if it is an argument of its own, and not in a list. A
-  selection for several columns has 32 arguments for them, and copies the columns after those.
+- Input is read where it is and not kept, also that of any number of columns. Results are ordinary
+  binaries.
 - The Elixir backend selects from 10,000 rows on in a short-lived process of its own. This keeps the
   list of the caller out of its garbage collections.
 - A native call cannot be interrupted. 10,000,000 rows take 20 to 80 ms, and four columns of

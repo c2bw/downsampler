@@ -115,8 +115,5 @@ of them is lost. Raise the target if that matters, or select each column on its 
 ## Cost
 
 The time grows with rows times columns. It takes less than LTTB for each column on its own, see the
-[benchmarks](benchmarks.md). Columns are read where they are, and never copied to normalize them, with
-two exceptions:
-
-- the native backend copies the columns after the 32nd
-- stretches that adaptive gaps join are copied without the rows between them, as for one column
+[benchmarks](benchmarks.md). Columns are read where they are, and never copied to normalize them. Only
+stretches that adaptive gaps join are copied, without the rows between them, as for one column.

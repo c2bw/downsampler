@@ -14,27 +14,14 @@ pub struct Blend { normalize: Normalize, score: Score, weights: Vec<f64> }
 /// Selects rows for all columns together. Returns their indices, or with `is_gathered` their x and
 /// the values of each column, and the offsets of the segments.
 ///
-/// Each column has a parameter of its own, as only those are read without a copy. There are as many
-/// columns as weights: 32 here, and the others in `more`. `validity` is that of the whole rows.
+/// There are as many columns as weights. `validity` is that of the whole rows.
 pub fn select_many(
-    x: [u8],
-    y0: [u8], y1: [u8], y2: [u8], y3: [u8], y4: [u8], y5: [u8], y6: [u8], y7: [u8],
-    y8: [u8], y9: [u8], y10: [u8], y11: [u8], y12: [u8], y13: [u8], y14: [u8], y15: [u8],
-    y16: [u8], y17: [u8], y18: [u8], y19: [u8], y20: [u8], y21: [u8], y22: [u8], y23: [u8],
-    y24: [u8], y25: [u8], y26: [u8], y27: [u8], y28: [u8], y29: [u8], y30: [u8], y31: [u8],
-    more: Vec<Vec<u8>>, validity: [u8], target: u64, config: Config, blend: Blend, is_gathered: bool
+    x: [u8], ys: [[u8]], validity: [u8], target: u64, config: Config, blend: Blend, is_gathered: bool
 ) -> (Vec<u8>, Vec<Vec<u8>>, Vec<u8>) fails { Problem } {
-    let slots = [
-        y0, y1, y2, y3, y4, y5, y6, y7,
-        y8, y9, y10, y11, y12, y13, y14, y15,
-        y16, y17, y18, y19, y20, y21, y22, y23,
-        y24, y25, y26, y27, y28, y29, y30, y31,
-    ]
     let count = x.len() / 8
     let columns: Vec<Series> = []
     for i in 0..blend.weights.len() {
-        let y = if i < 32 { slots[i] } else { more[i - 32].view_of() }
-        columns.push(Series { x_type: config.x_type, x, y, first: 0, count })
+        columns.push(Series { x_type: config.x_type, x, y: ys[i], first: 0, count })
     }
     let series = columns[0]
     check_x(series)?
