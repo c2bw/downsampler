@@ -13,6 +13,7 @@ jobs:
   build:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         # The oldest system of each kind, as a library does not run with an older glibc.
         os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15]
@@ -32,6 +33,15 @@ jobs:
         run: |
           brew install elixir
           mix local.hex --force
+      # Blood needs Clang 16, and Ubuntu 22.04 has 15.
+      - name: Install Clang
+        if: runner.os == 'Linux'
+        run: |
+          sudo curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/trusted.gpg.d/llvm.asc
+          echo "deb https://apt.llvm.org/jammy/ llvm-toolchain-jammy-18 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18
+          echo "BLOOD_CC=/usr/bin/clang-18" >> "$GITHUB_ENV"
       - name: Install Blood
         run: |
           curl -fsSLO "https://github.com/anomalyco/blood/raw/v$BLOOD_VERSION/tools/install/install.sh"
