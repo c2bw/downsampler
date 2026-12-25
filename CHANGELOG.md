@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 Builds with Blood 0.0.23, through Hemoplague 0.1.2, and no longer with 0.0.22.
 
