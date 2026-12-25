@@ -19,7 +19,7 @@ jobs:
         # The oldest system of each kind, as a library does not run with an older glibc.
         os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15]
     env:
-      BLOOD_VERSION: 0.0.22
+      BLOOD_VERSION: 0.0.23
       DOWNSAMPLER_NATIVE: 1
       HEMOPLAGUE_BUILD: 1
     steps:

@@ -15,8 +15,8 @@ function of flot-downsample with its notice.
 
 ## Blood
 
-The compiled native library contains the runtime and parts of the standard library of Blood 0.0.22.
-Its [third-party notices](https://github.com/anomalyco/blood/blob/v0.0.22/THIRD-PARTY-NOTICES.md) list
+The compiled native library contains the runtime and parts of the standard library of Blood 0.0.23.
+Its [third-party notices](https://github.com/anomalyco/blood/blob/v0.0.23/THIRD-PARTY-NOTICES.md) list
 the origins of further parts of Blood.
 
     MIT License

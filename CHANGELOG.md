@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Builds with Blood 0.0.23, through Hemoplague 0.1.2, and no longer with 0.0.22.
+
 ## 0.2.0
 
 - `gap_policy: :strict` keeps every gap and every stretch, and raises if the target is too small for
