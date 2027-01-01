@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+The precompiled libraries for Linux run on every x86-64 and arm64 processor, through Hemoplague 0.1.6.
+Before, they needed AVX2 on x86-64, or the dot product instructions on arm64, and could crash the VM
+without them.
+
 ## 0.2.1
 
 Builds with Blood 0.0.23, through Hemoplague 0.1.2, and no longer with 0.0.22.

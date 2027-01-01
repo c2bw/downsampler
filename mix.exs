@@ -1,7 +1,7 @@
 defmodule Downsampler.MixProject do
   use Mix.Project
 
-  @version "0.2.1"
+  @version "0.2.2"
   @source_url "https://github.com/c2bw/downsampler"
 
   def project do
@@ -25,7 +25,7 @@ defmodule Downsampler.MixProject do
 
   defp deps do
     [
-      {:hemoplague, "~> 0.1.2"},
+      {:hemoplague, "~> 0.1.6"},
       {:stream_data, "~> 1.1", only: [:dev, :test]},
       {:benchee, "~> 1.3", only: :dev, runtime: false},
       {:ex_doc, "~> 0.38", only: :dev, runtime: false}
